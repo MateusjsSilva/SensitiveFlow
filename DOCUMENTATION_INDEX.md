@@ -5,6 +5,7 @@ Complete reference guide for all SensitiveFlow packages and their documentation.
 ## Quick Links
 
 - **[PACKAGES_OVERVIEW.md](./PACKAGES_OVERVIEW.md)** — Complete package dependency graph, feature matrix, and common usage scenarios
+- **[BENCHMARK_SUMMARY.md](./BENCHMARK_SUMMARY.md)** — Performance benchmarks across .NET 8.0, 9.0, 10.0 with cross-runtime analysis
 - **[docs/efcore.md](./docs/efcore.md)** — EF Core integration guide
 - **[docs/analyzers.md](./docs/analyzers.md)** — Analyzer rules reference
 - **[docs/package-reference.md](./docs/package-reference.md)** — Full API reference
@@ -70,6 +71,10 @@ DOCUMENTATION_INDEX.md (you are here)
 │   ├── Feature Matrix
 │   ├── Common Usage Scenarios
 │   └── Installation Quick Reference
+├── BENCHMARK_SUMMARY.md
+│   ├── Cross-Runtime Performance (.NET 8.0, 9.0, 10.0)
+│   ├── Variance Stability Analysis
+│   └── Production Readiness Validation
 ├── docs/
 │   ├── efcore.md — EF Core guide
 │   ├── analyzers.md — Analyzer reference

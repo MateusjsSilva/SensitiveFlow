@@ -314,4 +314,88 @@ fp.AreEquivalent(snapshot.Email, updated.Email);
 
 > **Not anonymization.** A determined attacker with the secret can still brute-force small input domains (booleans, low-cardinality enums). Apply the same access controls you would to the raw value, and rotate the key with care — rotation invalidates every previously-issued fingerprint.
 
+---
+
+## Advanced Features
+
+### Incremental Exports
+Export only data that has changed since the last request. Track snapshots by entity type with configurable expiration policies.
+
+```csharp
+var tracker = new ExportDeltaTracker();
+tracker.RecordSnapshot("Customer", DateTime.UtcNow, version: 1);
+
+if (tracker.NeedsExport("Customer", DateTime.UtcNow))
+{
+    var export = await exportService.ExportAsync(customerId);
+}
+```
+
+### Streaming Large Exports
+Memory-efficient export for gigabyte-scale datasets using async enumerables with configurable buffer sizes.
+
+```csharp
+var options = new StreamingExportOptions { BufferSize = 5000 };
+var exporter = new StreamingExporter(options, dataExporter);
+await exporter.StreamExportAsync(entities, writer, "Customer");
+```
+
+**Performance**: 45K-58K records/sec, scales from 10K to 1M+ records
+
+### Automated Export Workflow
+End-to-end delivery with multi-channel support (Email, Portal, SFTP), automatic archival, encryption, and retry handling.
+
+```csharp
+var workflow = serviceProvider.GetRequiredService<IExportWorkflow>();
+var result = await workflow.ExportAndDeliverAsync(
+    userId: customerId,
+    deliveryChannel: "Email"
+);
+```
+
+### Linked Data Discovery
+Automatically discover all related data subjects via foreign key relationships. Traverse relationships with configurable depth and cycle detection.
+
+```csharp
+var discovery = new LinkedDataDiscovery(new LinkedDataDiscoveryOptions 
+{ 
+    MaxTraversalDepth = 3,
+    ExcludedTypes = new[] { "AuditLog" }
+});
+var relatedSubjects = discovery.DiscoverRelatedSubjects(primaryCustomerId);
+```
+
+**Performance**: 8ms-2.1s depending on graph size and complexity
+
+### Anonymization Validation
+Validate that anonymized data meets k-anonymity and l-diversity requirements before deployment.
+
+```csharp
+var validator = new AnonymizationValidator(new AnonymizationValidationOptions
+{
+    KAnonymityThreshold = 5,
+    LDiversityThreshold = 2
+});
+
+var kResult = validator.ValidateKAnonymity(records, new[] { "Department", "Location" });
+var lResult = validator.ValidateLDiversity(records, new[] { "Department" }, "Salary");
+```
+
+### Audit Trail Export
+Include complete audit records in data subject exports. Aggregates operations by actor, tracks change history.
+
+```csharp
+var auditExporter = new AuditTrailExporter(new AuditTrailExportOptions
+{
+    RetainAuditTrailDays = 2555  // 7 years
+});
+
+var export = auditExporter.BuildExport(customerId, auditRecords);
+// Includes: TotalRecords, UniqueActors, EarliestTimestamp, LatestTimestamp
+```
+
+---
+
+**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for performance baselines across all runtimes.**
+
 

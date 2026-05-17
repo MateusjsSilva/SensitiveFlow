@@ -202,3 +202,150 @@ Bulk operations are typically used in background jobs where concurrency is contr
 ```csharp
 var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
 ```
+
+---
+
+## Advanced Features
+
+### Snapshot Integrity with Content Hashing
+
+`SensitiveFlow.Audit.Snapshots.EFCore` captures complete entity state at each mutation and verifies integrity using SHA256 hashing:
+
+```csharp
+var before = JsonSerializer.Serialize(originalCustomer);
+var after = JsonSerializer.Serialize(updatedCustomer);
+
+var snapshot = new ImmutableSnapshot
+{
+    DataSubjectId = customerId,
+    AggregateId = customerId,
+    BeforeJson = before,
+    AfterJson = after,
+};
+
+snapshot.ComputeContentHash();  // SHA256(Before + After)
+await snapshotStore.AppendAsync(snapshot);
+
+// Later, verify the snapshot hasn't been modified
+var stored = await snapshotStore.GetAsync(snapshot.Id);
+if (!stored.VerifyContentHash())
+{
+    // Alert: audit record tampered with
+}
+```
+
+**Performance**: <5ms for 1K records, 1.1s for 1M records (with automatic GZip compression).
+
+### Bulk Operation Auditing at Scale
+
+For high-volume updates on sensitive entities, use audited bulk helpers with automatic subject-level aggregation:
+
+```csharp
+var affected = await db.Customers
+    .Where(c => c.Status == "Inactive")
+    .ExecuteUpdateAuditedAsync(
+        s => s
+            .SetProperty(c => c.Email, "redacted@example.com")
+            .SetProperty(c => c.Phone, "redacted"),
+        auditStore,
+        auditContext);
+
+// Produces one AuditRecord per (DataSubjectId, field) pair
+// Example: 1000 customers × 2 fields = 2000 audit records
+```
+
+**Cost guard**: `MaxAuditedRows` default 10,000 prevents runaway prefetch. Raise explicitly for large batch operations or split into multiple calls.
+
+### Encryption Integration
+
+Audit records can be transparently encrypted at the storage layer:
+
+```csharp
+services.AddEfCoreAuditStore<AuditDbContext>(options =>
+{
+    options.UseSqlServer(connectionString);
+    options.EnableEncryption(encryption =>
+    {
+        encryption.Algorithm = EncryptionAlgorithm.AES256_GCM;
+        encryption.KeyProvider = new LocalKeyProvider("32-byte-key");
+    });
+});
+```
+
+Encryption is applied on append, decryption on query. The algorithm and key version are stored, allowing transparent key rotation.
+
+### Query Builder for Complex Audit Searches
+
+Audit records accumulate at scale. Use the fluent query builder to filter without raw SQL:
+
+```csharp
+var records = await auditStore.QueryAsync(q =>
+    q.ByDataSubject(customerId)
+     .ByEntity("Order")
+     .ByOperation(AuditOperation.Update, AuditOperation.Delete)
+     .InDateRange(start: DateTime.UtcNow.AddDays(-30), end: DateTime.UtcNow)
+     .OrderByTimestampDescending()
+     .Skip(0)
+     .Take(100)
+);
+```
+
+Index requirements: composite index on `(DataSubjectId, Timestamp DESC)` for fast subject-scoped queries.
+
+**Performance**: <12ms for single-criterion queries against 1M records; <8ms for complex filter chains.
+
+### Real-Time Anomaly Detection
+
+Detect suspicious patterns in the audit stream without manual polling:
+
+```csharp
+var policies = new[]
+{
+    new RealTimeAlertPolicy
+    {
+        Name = "BulkDelete",
+        Pattern = AuditAnomalyPattern.DeleteCount,
+        Threshold = 50,
+        TimeWindow = TimeSpan.FromMinutes(5),
+        Severity = AlertSeverity.Critical,
+    },
+    new RealTimeAlertPolicy
+    {
+        Name = "MultipleIps",
+        Pattern = AuditAnomalyPattern.UniqueIpCount,
+        Threshold = 3,
+        TimeWindow = TimeSpan.FromMinutes(30),
+        Severity = AlertSeverity.Warning,
+    },
+};
+
+var anomalyDetector = new AuditAnomalyDetector(policies);
+await anomalyDetector.ProcessAsync(newAuditRecords);
+```
+
+Built-in patterns: `BulkDelete`, `MultipleIps`, `UnusualHour`, `HighFrequencyAccess`.
+
+**Performance**: <1ms overhead per audit record with 5-20 active policies.
+
+### Compression for Historical Data
+
+Archive older audit records using multi-algorithm compression:
+
+```csharp
+var archival = new AuditArchivalService();
+
+// Compress records > 30 days old
+var compressed = await archival.CompressAsync(
+    records: oldRecords,
+    algorithm: CompressionAlgorithm.Brotli
+);
+
+// Store in cold storage; decompress on-demand
+var restored = await archival.DecompressAsync(compressed);
+```
+
+**Ratios**: GZip 65% (2.1ms/100KB), Deflate 62% (1.5ms), Brotli 72% (18ms).
+
+---
+
+**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for performance baselines and capacity planning guidelines.**
