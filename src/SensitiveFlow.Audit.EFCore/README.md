@@ -222,11 +222,51 @@ await S3Client.PutObjectAsync(new PutObjectRequest
 });
 ```
 
-## Possible Improvements
+## Advanced Features
 
-1. **Immutable snapshots** — Store audit records as append-only log
-2. **Encryption at rest** — Transparent encryption for sensitive audit fields
-3. **Query builder UI** — Admin dashboard for audit queries
-4. **Real-time alerts** — Stream suspicious patterns via Kafka/SignalR
-5. **Compression** — Compress old records for storage efficiency
-6. **Replication** — Multi-region audit trail for HA
+### Immutable Snapshots
+- **`ImmutableSnapshot`** — Append-only audit state snapshots
+  - Content integrity verification via SHA256 hashing
+  - Snapshot versioning and tracking
+  - Compression algorithm support
+  - Snapshot expiration policies
+
+### Encryption at Rest
+- **`EncryptedAuditRecord`** — Transparent field encryption
+  - Multiple algorithms: AES-256-GCM, AES-256-CBC, ChaCha20-Poly1305
+  - Key management integration (Local, Azure KeyVault, AWS KMS)
+  - Automatic key rotation policies
+  - Batch encryption/decryption operations
+
+### Query Builder
+- **`AuditQueryBuilder`** — Fluent query construction
+  - Multi-criteria filtering (subject, date range, entity, operation, actor)
+  - Pagination support
+  - Flexible sorting with ascending/descending
+  - Chainable API for complex queries
+
+### Real-Time Alerts
+- **`RealTimeAlertPolicy`** — Detect suspicious patterns
+  - Pattern types: BulkDelete, MultipleIps, UnusualHour, FailedAccess, DataExport
+  - Threshold-based triggering with configurable time windows
+  - Severity levels: Info, Warning, Critical
+  - Multi-channel notifications (Email, Webhook, Kafka, SignalR)
+- **`AlertEvent`** — Triggered alert tracking
+  - Alert acknowledgment workflow
+  - Affected subject tracking
+  - Notification channel audit trail
+
+### Compression
+- **`AuditRecordCompression`** — Storage-efficient archival
+  - Multiple algorithms: GZip, Deflate, Brotli
+  - Compression ratio tracking
+  - Batch compression operations
+  - Automatic decompression with integrity preservation
+
+### Replication
+- **`ReplicationOptions`** — Multi-region high availability
+  - Strategies: Synchronous, Asynchronous, EventualConsistency
+  - Multiple replica connection strings
+  - Automatic retry with exponential backoff
+  - Data consistency verification
+  - Replica status tracking

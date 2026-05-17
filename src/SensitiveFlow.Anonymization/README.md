@@ -212,11 +212,46 @@ Erasure operations are logged:
 - **Erasure support**: Delete or anonymize all data
 - **Audit trail**: Complete record of deletions for accountability
 
-## Possible Improvements
+## Advanced Features
 
-1. **Incremental exports** — Export only changes since last request
-2. **Streaming large exports** — For subjects with gigabytes of data
-3. **Automated export workflow** — Email/secure portal delivery
-4. **Linked data discovery** — Find related subjects via foreign keys
-5. **Anonymization validation** — Detect if truly anonymized (k-anonymity, l-diversity)
-6. **Audit trail export** — Data export includes audit trail records
+### Incremental Exports
+- **`ExportDeltaTracker`** — Tracks changes since last export
+  - Snapshot versioning with timestamps
+  - Configurable expiration policy
+  - Automatic delta detection
+  - Optional deleted record inclusion
+
+### Streaming Large Exports
+- **`StreamingExporter`** — Efficiently handles gigabytes of data
+  - JSON Lines or CSV output formats
+  - Configurable buffer sizes
+  - Memory-aware processing
+  - Batch-based async streaming
+
+### Automated Export Workflow
+- **`IExportWorkflow`** — End-to-end delivery automation
+  - Multi-channel delivery (Email, Portal, SFTP, etc)
+  - Automatic archival and encryption
+  - Audit trail of delivery events
+  - Delivery timeout and retry policies
+
+### Linked Data Discovery
+- **`LinkedDataDiscovery`** — Find related data subjects
+  - Foreign key relationship traversal
+  - Configurable traversal depth
+  - Type exclusion support
+  - Cycle detection and caching
+
+### Anonymization Validation
+- **`AnonymizationValidator`** — Verify anonymization effectiveness
+  - K-anonymity metrics (equivalence class minimums)
+  - L-diversity metrics (distinct sensitive values)
+  - Strict and lenient validation modes
+  - Detailed metric reporting
+
+### Audit Trail Export
+- **`AuditTrailExporter`** — Include audit records in exports
+  - Operation count aggregation
+  - Actor uniqueness tracking
+  - Date range filtering
+  - Compliance reporting integration

@@ -125,7 +125,6 @@ The `release.yml` workflow will automatically build, test (including container t
 - Enhanced documentation for deadlock-prone patterns
 - Better exception guidance with concrete migration paths
 - Comprehensive test coverage (750+ new tests in preview.4, total 1000+ tests)
-- All "Possible Improvements" implemented in 4 packages (10 features)
 
 ### Core Features (Existing)
 - `[CompositeDataSubjectId(...)]`: Multi-key entity identification
