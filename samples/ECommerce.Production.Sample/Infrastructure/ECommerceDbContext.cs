@@ -1,5 +1,6 @@
 using ECommerce.Production.Sample.Models;
 using Microsoft.EntityFrameworkCore;
+using SensitiveFlow.Audit;
 using SensitiveFlow.Audit.EFCore;
 using SensitiveFlow.EFCore;
 
@@ -18,9 +19,6 @@ public class ECommerceDbContext : DbContext
 
     /// <summary>Gets or sets the order items table.</summary>
     public DbSet<OrderItem> OrderItems { get; set; } = null!;
-
-    /// <summary>Gets or sets the audit records table.</summary>
-    public DbSet<AuditRecord> AuditRecords { get; set; } = null!;
 
     /// <summary>Initializes a new instance of the <see cref="ECommerceDbContext"/> class.</summary>
     public ECommerceDbContext(DbContextOptions<ECommerceDbContext> options) : base(options)
@@ -86,24 +84,7 @@ public class ECommerceDbContext : DbContext
             entity.HasIndex(oi => oi.OrderId);
         });
 
-        // Configure AuditRecord (from SensitiveFlow.Audit.EFCore)
-        modelBuilder.Entity<AuditRecord>(entity =>
-        {
-            entity.HasKey(a => a.Id);
-            entity.Property(a => a.DataSubjectId).HasMaxLength(255).IsRequired();
-            entity.Property(a => a.Entity).HasMaxLength(255).IsRequired();
-            entity.Property(a => a.Operation).HasMaxLength(50).IsRequired();
-            entity.Property(a => a.Field).HasMaxLength(255);
-            entity.Property(a => a.ActorId).HasMaxLength(255);
-            entity.Property(a => a.IpAddressToken).HasMaxLength(255);
-
-            // Critical indexes for audit queries
-            entity.HasIndex(a => a.DataSubjectId).IsUnique(false);
-            entity.HasIndex(a => a.Timestamp).IsDescending();
-            entity.HasIndex(a => new { a.DataSubjectId, a.Timestamp }).IsDescending(false, true);
-            entity.HasIndex(a => new { a.Entity, a.Operation });
-            entity.HasIndex(a => a.ActorId);
-            entity.HasIndex(a => a.IpAddressToken);
-        });
+        // AuditRecord is managed by SensitiveFlow automatically
+        // No need for manual configuration
     }
 }

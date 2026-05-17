@@ -1,39 +1,39 @@
-using SensitiveFlow.Core;
+using SensitiveFlow.Core.Attributes;
+using SensitiveFlow.Core.Enums;
 
 namespace ECommerce.Production.Sample.Models;
 
 /// <summary>
-/// Customer entity with personal and sensitive data annotations for GDPR compliance.
+/// Customer entity with personal/sensitive data annotations for GDPR compliance.
 /// </summary>
-[DataSubjectId(nameof(Id))]
 public class Customer
 {
     /// <summary>Gets or sets the customer identifier.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
-    /// <summary>Gets or sets the customer's full name (personal data).</summary>
-    [PersonalData(DataCategory.Contact)]
-    [Redaction(OutputRedactionAction.Mask)]
+    /// <summary>Gets or sets the customer's full name.</summary>
+    [PersonalData(Category = DataCategory.Identification)]
+    [Mask(MaskKind.Name)]
     public string FullName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the customer's email address (personal data).</summary>
-    [PersonalData(DataCategory.Contact)]
-    [Redaction(OutputRedactionAction.Mask, MaskingMethod.Email)]
+    /// <summary>Gets or sets the customer's email address.</summary>
+    [PersonalData(Category = DataCategory.Contact)]
+    [Mask(MaskKind.Email)]
     public string Email { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the customer's phone number (personal data).</summary>
-    [PersonalData(DataCategory.Contact)]
-    [Redaction(OutputRedactionAction.Mask, MaskingMethod.Phone)]
+    /// <summary>Gets or sets the customer's phone number.</summary>
+    [PersonalData(Category = DataCategory.Contact)]
+    [Mask(MaskKind.Phone)]
     public string? Phone { get; set; }
 
-    /// <summary>Gets or sets the customer's address (personal data).</summary>
-    [PersonalData(DataCategory.Address)]
-    [Redaction(OutputRedactionAction.Omit)]
+    /// <summary>Gets or sets the customer's address.</summary>
+    [PersonalData(Category = DataCategory.Contact)]
+    [Redaction(ApiResponse = OutputRedactionAction.Omit)]
     public string? Address { get; set; }
 
-    /// <summary>Gets or sets the customer's credit card (sensitive data).</summary>
-    [SensitiveData(SensitiveDataCategory.Credential)]
-    [Redaction(OutputRedactionAction.Mask, MaskingMethod.CreditCard)]
+    /// <summary>Gets or sets the customer's credit card (sensitive financial data).</summary>
+    [SensitiveData(Category = SensitiveDataCategory.Financial)]
+    [Redaction(ApiResponse = OutputRedactionAction.Mask)]
     public string? CreditCard { get; set; }
 
     /// <summary>Gets or sets customer preferences and profile data.</summary>
@@ -55,12 +55,11 @@ public class Customer
 /// <summary>
 /// Customer profile with additional personal preferences.
 /// </summary>
-[Owned]
 public class CustomerProfile
 {
-    /// <summary>Gets or sets the customer's birth date (personal data).</summary>
-    [PersonalData(DataCategory.Identification)]
-    [Redaction(OutputRedactionAction.Mask)]
+    /// <summary>Gets or sets the customer's birth date.</summary>
+    [PersonalData(Category = DataCategory.Identification)]
+    [Redaction(ApiResponse = OutputRedactionAction.Redact)]
     public DateTime? DateOfBirth { get; set; }
 
     /// <summary>Gets or sets preferred language.</summary>

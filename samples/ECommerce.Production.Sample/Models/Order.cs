@@ -1,17 +1,17 @@
-using SensitiveFlow.Core;
+using SensitiveFlow.Core.Attributes;
+using SensitiveFlow.Core.Enums;
 
 namespace ECommerce.Production.Sample.Models;
 
 /// <summary>
-/// Order entity with audit trail and data subject linking.
+/// Order entity representing a customer order.
 /// </summary>
-[DataSubjectId(nameof(CustomerId))]
 public class Order
 {
     /// <summary>Gets or sets the order identifier.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
-    /// <summary>Gets or sets the associated customer identifier (links to data subject).</summary>
+    /// <summary>Gets or sets the associated customer identifier.</summary>
     public string CustomerId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the associated customer.</summary>
@@ -21,13 +21,11 @@ public class Order
     public OrderStatus Status { get; set; } = OrderStatus.Pending;
 
     /// <summary>Gets or sets the total order amount.</summary>
-    [PersonalData(DataCategory.Financial)]
-    [Redaction(OutputRedactionAction.Omit)]
     public decimal Amount { get; set; }
 
-    /// <summary>Gets or sets the payment method (sensitive data).</summary>
-    [SensitiveData(SensitiveDataCategory.Credential)]
-    [Redaction(OutputRedactionAction.Mask, MaskingMethod.CreditCard)]
+    /// <summary>Gets or sets the payment method (sensitive financial data).</summary>
+    [SensitiveData(Category = SensitiveDataCategory.Financial)]
+    [Redaction(ApiResponse = OutputRedactionAction.Mask)]
     public string? PaymentMethod { get; set; }
 
     /// <summary>Gets or sets the order items.</summary>
@@ -46,7 +44,6 @@ public class Order
 /// <summary>
 /// Order item in an order.
 /// </summary>
-[DataSubjectId(nameof(Order.CustomerId))]
 public class OrderItem
 {
     /// <summary>Gets or sets the item identifier.</summary>
@@ -68,8 +65,6 @@ public class OrderItem
     public int Quantity { get; set; }
 
     /// <summary>Gets or sets the unit price.</summary>
-    [PersonalData(DataCategory.Financial)]
-    [Redaction(OutputRedactionAction.Omit)]
     public decimal UnitPrice { get; set; }
 }
 

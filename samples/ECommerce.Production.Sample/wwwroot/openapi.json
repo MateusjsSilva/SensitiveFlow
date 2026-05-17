@@ -1,0 +1,406 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "ECommerce API with SensitiveFlow",
+    "description": "Production-style ASP.NET Core e-commerce sample demonstrating attribute-based JSON redaction, audit interception, pseudonymization, GDPR/LGPD primitives, and Prometheus metrics.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000",
+      "description": "Development server"
+    }
+  ],
+  "paths": {
+    "/api/customers": {
+      "get": {
+        "tags": ["Customers"],
+        "summary": "Get all customers",
+        "description": "Returns all non-deleted customers with sensitive fields automatically masked or omitted",
+        "operationId": "GetCustomers",
+        "responses": {
+          "200": {
+            "description": "List of customers with redacted sensitive data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Customer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Customers"],
+        "summary": "Create a new customer",
+        "description": "Creates a new customer and automatically records the change in the audit trail",
+        "operationId": "CreateCustomer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Customer created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (email required)"
+          }
+        }
+      }
+    },
+    "/api/customers/{id}": {
+      "get": {
+        "tags": ["Customers"],
+        "summary": "Get customer by ID",
+        "description": "Returns a single customer including their orders with same redaction rules applied",
+        "operationId": "GetCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Customer details with redacted sensitive data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer not found"
+          }
+        }
+      },
+      "put": {
+        "tags": ["Customers"],
+        "summary": "Update customer",
+        "description": "Updates one or more customer fields. The audit interceptor records before/after values for all annotated fields.",
+        "operationId": "UpdateCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCustomerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Customer updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Customers"],
+        "summary": "Soft delete customer",
+        "description": "Performs a soft delete: sets DeletedAt timestamp and records the change in the audit trail. Data is retained for GDPR compliance.",
+        "operationId": "DeleteCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Customer soft-deleted successfully"
+          },
+          "404": {
+            "description": "Customer not found"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": ["Infrastructure"],
+        "summary": "Health check",
+        "description": "Returns the health status of the application",
+        "operationId": "Health",
+        "responses": {
+          "200": {
+            "description": "Application is healthy"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": ["Infrastructure"],
+        "summary": "Prometheus metrics",
+        "description": "Returns metrics in Prometheus scrape format",
+        "operationId": "Metrics",
+        "responses": {
+          "200": {
+            "description": "Prometheus metrics"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Customer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Customer identifier"
+          },
+          "fullName": {
+            "type": "string",
+            "description": "Customer full name (masked in API response)"
+          },
+          "email": {
+            "type": "string",
+            "description": "Customer email (masked in API response)"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Customer phone (masked in API response)"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "description": "Customer address (omitted from API response)"
+          },
+          "creditCard": {
+            "type": "string",
+            "nullable": true,
+            "description": "Credit card token (masked in API response)"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp"
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Soft delete timestamp"
+          },
+          "isAnonymized": {
+            "type": "boolean",
+            "description": "Whether customer data is anonymized"
+          }
+        }
+      },
+      "CustomerProfile": {
+        "type": "object",
+        "properties": {
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Birth date (redacted to null in API response)"
+          },
+          "preferredLanguage": {
+            "type": "string",
+            "description": "Preferred language (e.g., en-US)"
+          },
+          "optInMarketing": {
+            "type": "boolean",
+            "description": "Marketing opt-in preference"
+          },
+          "lastLogin": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Last login timestamp"
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Order identifier"
+          },
+          "customerId": {
+            "type": "string",
+            "description": "Associated customer identifier"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Refunded"],
+            "description": "Order status"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Total order amount"
+          },
+          "paymentMethod": {
+            "type": "string",
+            "nullable": true,
+            "description": "Payment method token (masked in API response)"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "OrderItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CreateCustomerRequest": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "description": "Customer's full name"
+          },
+          "email": {
+            "type": "string",
+            "description": "Customer's email address (required)"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "Customer's phone number"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "description": "Customer's address"
+          },
+          "preferredLanguage": {
+            "type": "string",
+            "nullable": true,
+            "description": "Preferred language (default: en-US)"
+          },
+          "optInMarketing": {
+            "type": "boolean",
+            "description": "Marketing opt-in preference"
+          }
+        },
+        "required": ["email"]
+      },
+      "UpdateCustomerRequest": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      }
+    }
+  }
+}

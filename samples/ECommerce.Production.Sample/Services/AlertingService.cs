@@ -1,4 +1,6 @@
+using SensitiveFlow.Audit;
 using SensitiveFlow.Audit.EFCore;
+using SensitiveFlow.Audit.EFCore.Alerts;
 
 namespace ECommerce.Production.Sample.Services;
 

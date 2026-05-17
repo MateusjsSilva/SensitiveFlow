@@ -809,8 +809,4 @@ For issues or questions:
 1. Check relevant package README
 2. Review sample source code
 3. Run tests: `dotnet test`
-4. See `IMPLEMENTATION_GUIDE.md` for step-by-step integration
-5. See `PRODUCTION_DEPLOYMENT.md` for deployment checklist
-6. See `PERFORMANCE_BENCHMARKS.md` for capacity planning
-7. See `LOAD_TESTING.md` for stress testing
-8. Report issues on GitHub
+4. Report issues on GitHub

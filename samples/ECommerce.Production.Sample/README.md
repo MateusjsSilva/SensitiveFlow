@@ -1,336 +1,203 @@
 # ECommerce.Production.Sample
 
-Complete production-ready e-commerce application demonstrating all SensitiveFlow features integrated into a realistic workflow.
+Production-style ASP.NET Core e-commerce sample showing how to wire SensitiveFlow into a real EF Core + SQL Server application: attribute-based redaction, audit interception, pseudonymization, GDPR/LGPD primitives, and Prometheus metrics.
 
 ## Quick Start
 
 ### Prerequisites
 
 - .NET 8.0+ SDK
-- Docker & Docker Compose (for SQL Server, Redis, Prometheus)
-- Git
+- Docker & Docker Compose (SQL Server, Redis, Prometheus)
 
 ### Running the Sample
 
 ```bash
-# 1. Start infrastructure
-docker-compose up -d
-
-# 2. Navigate to project
+# 1. Navigate to the project folder
 cd samples/ECommerce.Production.Sample
 
-# 3. Apply migrations
-dotnet ef database update
+# 2. Start infrastructure (SQL Server + Redis + Prometheus)
+docker-compose up -d
 
-# 4. Run the application
+# 3. Run the application
+#    - Migrations are applied automatically on startup
+#    - Seed data is inserted on first run
 dotnet run
 
-# 5. Open in browser
-# API: http://localhost:5000
-# Swagger UI: http://localhost:5000/swagger
-# Health: http://localhost:5000/health
-# Prometheus Metrics: http://localhost:9090
+# 4. Endpoints
+# API:        http://localhost:5000/api/customers
+# Docs:       http://localhost:5000/scalar              (interactive API reference)
+# Health:     http://localhost:5000/health
+# Metrics:    http://localhost:5000/metrics             (Prometheus scrape format)
+# Prometheus: http://localhost:9090
 ```
 
-## Features Demonstrated
+## What this sample demonstrates
 
-### ✅ GDPR Compliance
-- **Data Export** — Complete subject data export in JSON format
-- **Right to Erasure** — Anonymize all personal data while retaining audit trail
-- **Audit Trail** — Immutable record of all data changes
-
-### ✅ Real-Time Monitoring
-- **Bulk Delete Detection** — Alert when >50 records deleted in 5 minutes
-- **Suspicious Access** — Detect multiple IPs per subject
-- **Audit Trail Queries** — Search by customer, order, timestamp, or actor
-
-### ✅ Data Protection
-- **Encryption at Rest** — AES-256-GCM for sensitive audit data
-- **Compression** — Brotli compression for records >30 days old
-- **Immutable Snapshots** — SHA256-verified audit state snapshots
-
-### ✅ Integration
-- **Automatic Audit** — EF Core SaveChanges interception
-- **JSON Redaction** — Response masking by role (Admin/Support/Customer)
-- **Logging Redaction** — Email, phone, credit card masking in logs
-- **HTTP Context** — User ID and IP extraction from requests
+| Feature | Wiring |
+|---------|--------|
+| **Automatic audit** | `SaveChangesInterceptor` registered via `AddSensitiveFlowEFCore()` + `AddEfCoreAuditStore<ECommerceDbContext>()` |
+| **JSON redaction** | `[PersonalData]` / `[SensitiveData]` / `[Mask]` / `[Redaction]` on `Customer`/`Order` + `AddJsonOptions(... WithSensitiveDataRedaction())` |
+| **IP pseudonymization** | `AddHmacPseudonymizer(secret)` + `SensitiveFlowAuditMiddleware` |
+| **Audit context from HTTP** | `AddSensitiveFlowAspNetCore()` extracts ActorId / IP / CorrelationId / TenantId |
+| **GDPR primitives** | `AddSensitiveFlowAnonymization()` registers `IDataSubjectExporter`, `IDataSubjectErasureService`, `AnonymizationValidator`, `ExportDeltaTracker` |
+| **Prometheus metrics** | `AddOpenTelemetry().WithMetrics(...).AddPrometheusExporter()` + `MapPrometheusScrapingEndpoint()` |
 
 ## API Endpoints
 
-### Customers
+Only `CustomersController` is exposed via REST. The other services (`OrderService`, `ExportService`, `ComplianceService`, `AlertingService`) are registered in DI as examples of how to wire each SensitiveFlow piece — invoke them from your own controllers/tests as needed.
+
+**Interactive API Documentation:** Open `http://localhost:5000/scalar` in a browser to explore all endpoints interactively.
+
 ```bash
-# List all customers (redacted by role)
+# List all customers — sensitive fields masked/omitted automatically
 GET /api/customers
 
-# Get customer details
+# Get a single customer — same redaction rules apply
 GET /api/customers/{id}
 
-# Create customer (auto-audited)
+# Create customer (audit interceptor records each annotated field)
 POST /api/customers
 Content-Type: application/json
 {
-  "fullName": "John Doe",
-  "email": "john@example.com",
+  "fullName": "Jane Doe",
+  "email": "jane@example.com",
   "phone": "+1-555-0100",
-  "address": "123 Main St"
+  "address": "1 Market Street"
 }
 
-# Update customer
+# Update customer (audit interceptor records before/after for annotated fields)
 PUT /api/customers/{id}
+Content-Type: application/json
+{ "email": "newemail@example.com" }
 
-# Soft delete customer
+# Soft-delete customer
 DELETE /api/customers/{id}
+
+# Infrastructure
+GET /health     # Healthy / Unhealthy
+GET /metrics    # Prometheus scrape format
+GET /scalar     # Interactive API documentation
 ```
 
-### Orders
+### Redaction in action
+
+Request:
 ```bash
-# Get customer orders
-GET /api/customers/{customerId}/orders
-
-# Create order
-POST /api/orders
-{
-  "customerId": "cust-001",
-  "paymentMethod": "4532015112830366",
-  "items": [
-    {
-      "productId": "prod-001",
-      "productName": "Laptop",
-      "quantity": 1,
-      "unitPrice": 999.99
-    }
-  ]
-}
-
-# Update order status
-PUT /api/orders/{orderId}/status
-{
-  "status": "Delivered"
-}
+curl http://localhost:5000/api/customers
 ```
 
-### GDPR Operations
-```bash
-# Export all data for subject
-POST /api/datasubject/export
-{
-  "customerId": "cust-001"
-}
-
-# Request erasure (anonymize)
-POST /api/datasubject/erasure
-{
-  "customerId": "cust-001"
-}
-
-# Get export status
-GET /api/datasubject/export/{taskId}
+Response — `address` is omitted, others are masked:
+```json
+[
+  {
+    "id": "cust-001",
+    "fullName": "J*** D**",
+    "email": "j***@example.com",
+    "phone": "+*-***-**00",
+    "creditCard": "4***************",
+    "profile": {
+      "dateOfBirth": null,
+      "preferredLanguage": "en-US",
+      "optInMarketing": true
+    },
+    "orders": [],
+    "createdAt": "2026-05-17T15:25:57.7404727",
+    "isAnonymized": false
+  }
+]
 ```
 
-### Audit Trail
-```bash
-# Get audit timeline for customer
-GET /api/audit/customer/{customerId}
+The redaction is purely attribute-driven — the controller returns the raw entity; SensitiveFlow's `SensitiveJsonModifier` rewrites the JSON property pipeline before serialization.
 
-# Get all changes to entity type
-GET /api/audit/entity/{entityType}
+## Domain Model — annotations and effect
 
-# Full-text search
-GET /api/audit/search?query=email_changed
-
-# Detect suspicious patterns
-GET /api/audit/anomalies
-```
-
-### Monitoring
-```bash
-# Health check
-GET /health
-
-# Prometheus metrics
-GET /metrics
-```
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────┐
-│       ASP.NET Core REST API (Port 5000)    │
-├─────────────────────────────────────────────┤
-│ ┌───────────────────────────────────────┐   │
-│ │ Controllers                           │   │
-│ ├─ Customers (CRUD with audit)        │   │
-│ ├─ Orders (fulfillment workflow)      │   │
-│ ├─ Audit (query & export)             │   │
-│ └─ DataSubject (GDPR export/erasure)  │   │
-├─────────────────────────────────────────────┤
-│ ┌───────────────────────────────────────┐   │
-│ │ Services                              │   │
-│ ├─ CustomerService                    │   │
-│ ├─ OrderService                       │   │
-│ ├─ ExportService (GDPR)              │   │
-│ ├─ ComplianceService (validation)    │   │
-│ └─ AlertingService (real-time)       │   │
-├─────────────────────────────────────────────┤
-│ ┌───────────────────────────────────────┐   │
-│ │ SensitiveFlow Middleware              │   │
-│ ├─ Audit Interception (SaveChanges)   │   │
-│ ├─ JSON Redaction (by role)           │   │
-│ ├─ Logging Redaction (masking)        │   │
-│ ├─ Encryption/Compression             │   │
-│ └─ Alert Detection                    │   │
-├─────────────────────────────────────────────┤
-│ ┌───────────────────────────────────────┐   │
-│ │ Database Layer (SQL Server)           │   │
-│ ├─ Customers                          │   │
-│ ├─ Orders & OrderItems                │   │
-│ ├─ AuditRecords (immutable)           │   │
-│ └─ AuditSnapshots (with integrity)    │   │
-└─────────────────────────────────────────────┘
-```
+| Property | Annotation | Effect on API response |
+|---|---|---|
+| `Customer.FullName` | `[PersonalData][Mask(Name)]` | `"John Doe"` → `"J*** D**"` |
+| `Customer.Email` | `[PersonalData][Mask(Email)]` | `"john@example.com"` → `"j***@example.com"` |
+| `Customer.Phone` | `[PersonalData][Mask(Phone)]` | `"+1-555-0100"` → `"+*-***-**00"` |
+| `Customer.Address` | `[PersonalData][Redaction(ApiResponse=Omit)]` | Field omitted from JSON entirely |
+| `Customer.CreditCard` | `[SensitiveData][Redaction(ApiResponse=Mask)]` | `"4532015112830366"` → `"4***************"` |
+| `CustomerProfile.DateOfBirth` | `[PersonalData][Redaction(ApiResponse=Redact)]` | Date replaced with `null` |
+| `Order.PaymentMethod` | `[SensitiveData][Redaction(ApiResponse=Mask)]` | Card token masked |
 
 ## Database Schema
 
-Automatically created via EF Core migrations:
+Generated automatically by EF Core migration `InitialCreate` on first startup:
 
 ```sql
--- Core tables
-Customers (Id, FullName, Email, Phone, Address, CreditCard, CreatedAt, DeletedAt, IsAnonymized)
-Orders (Id, CustomerId, Status, Amount, PaymentMethod, CreatedAt, UpdatedAt, DeletedAt)
-OrderItems (Id, OrderId, ProductId, ProductName, Quantity, UnitPrice)
-
--- Audit tables
-AuditRecords (Id, DataSubjectId, Entity, Operation, Field, NewValue, OldValue, ActorId, IpAddressToken, Timestamp)
-AuditSnapshots (Id, DataSubjectId, SnapshotData, ContentHash, CreatedAt)
+Customers   (Id, FullName, Email, Phone, Address, CreditCard,
+             Profile_DateOfBirth, Profile_PreferredLanguage,
+             Profile_OptInMarketing, Profile_LastLogin,
+             CreatedAt, DeletedAt, IsAnonymized)
+Orders      (Id, CustomerId, Status, Amount, PaymentMethod,
+             CreatedAt, UpdatedAt, DeletedAt)
+OrderItems  (Id, OrderId, ProductId, ProductName, Quantity, UnitPrice)
 ```
+
+The audit store registered via `AddEfCoreAuditStore<ECommerceDbContext>()` adds its own audit table on first use.
 
 ## Key Configuration
 
-### Encryption
+### Pseudonymizer (required by `SensitiveFlowAuditMiddleware`)
+
 ```csharp
-services.AddSingleton(new EncryptionOptions
-{
-    Enabled = true,
-    Algorithm = "AES-256-GCM",
-    KeyProvider = "Local"
-});
+builder.Services.AddHmacPseudonymizer("ecommerce-sample-secret-key-32-byte-min!!");
 ```
 
-### Alerts
-- **BulkDelete**: Threshold 50 records in 5 minutes → Critical
-- **SuspiciousAccess**: 3+ unique IPs in 30 minutes → Warning
+`HmacPseudonymizer` is deterministic but non-reversible. For reversible tokens use `AddTokenStore<T>()` + `AddTokenPseudonymizer()` with a durable token store.
 
-### Compression
-- Records > 30 days old automatically compressed with Brotli
-- Compression ratio typically 70-80% for audit data
+### Alert policies (consumed by `AlertingService`)
 
-## Testing
-
-### Manual Testing
-
-1. **Create customer**: `POST /api/customers`
-2. **Create orders**: `POST /api/orders`
-3. **Check audit**: `GET /api/audit/customer/{customerId}`
-4. **Export data**: `POST /api/datasubject/export`
-5. **Verify export**: Includes customer, orders, and audit trail
-6. **Anonymize**: `POST /api/datasubject/erasure`
-7. **Verify erasure**: Customer data masked, audit trail retained
-
-### Load Testing
-
-```bash
-# Install k6
-# Download from https://k6.io
-
-# Run load test
-k6 run --vus 50 --duration 5m load-test.js
-
-# Expected results
-# P95 response time: <750ms
-# Success rate: >99%
+```csharp
+new RealTimeAlertPolicy
+{
+    Name = "BulkDeleteDetector",
+    PatternType = AlertPatternType.BulkDelete,
+    Threshold = 50,
+    TimeWindow = TimeSpan.FromMinutes(5),
+    Severity = AlertSeverity.Critical,
+}
 ```
 
-## Performance
+### Snapshot / Encryption / Compression
 
-| Operation | P50 | P95 | P99 | Notes |
-|-----------|-----|-----|-----|-------|
-| Get customer | 5ms | 15ms | 25ms | Cached by role |
-| Create order | 20ms | 50ms | 100ms | Audit intercepted |
-| Export (1K records) | 150ms | 400ms | 800ms | Streaming |
-| Anonymize | 200ms | 500ms | 1000ms | Batch update |
-| Alert detection | <1ms | 3ms | 5ms | Real-time |
+`SnapshotOptions`, `EncryptionOptions`, and `CompressionOptions` are registered as DI singletons to show how to configure each subsystem. Hooking them into a live audit store is left as an exercise — see [docs/audit.md](../../docs/audit.md) for the integration recipe.
 
-## Monitoring
+### JSON cycle handling
 
-### Health Endpoint
-```bash
-curl http://localhost:5000/health
+Because `Customer.Orders` ↔ `Order.Customer` is a bidirectional navigation, `AddJsonOptions` is configured with `ReferenceHandler.IgnoreCycles` to prevent System.Text.Json from looping. This is a generic EF Core + System.Text.Json concern unrelated to SensitiveFlow itself.
 
-# Response
+## Connection String
+
+`appsettings.json`:
+```json
 {
-  "status": "Healthy",
-  "checks": {
-    "database": "Healthy"
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=localhost,1433;Database=ECommerceDb;User Id=sa;Password=Password123!;TrustServerCertificate=True;"
   }
 }
 ```
 
-### Prometheus Metrics
-Available at `http://localhost:9090`
+Matches the `docker-compose.yml` SA password. Override via environment variable `ConnectionStrings__DefaultConnection`.
 
-Key metrics:
-- `sensitiveflow_audit_records_total` — Total audit records
-- `sensitiveflow_export_duration_ms` — Export processing time
-- `sensitiveflow_alert_triggered_total` — Alerts triggered
-- `sensitiveflow_compression_ratio` — Compression effectiveness
+## Prometheus
 
-## Production Deployment
+The app exposes `/metrics` via `OpenTelemetry.Exporter.Prometheus.AspNetCore`. The bundled `prometheus.yml` scrapes `host.docker.internal:5000` so the container can reach the app running on the host (works on Docker Desktop).
 
-### Pre-Deployment Checklist
-- [ ] SQL Server configured with encryption at rest
-- [ ] Redis configured and tested
-- [ ] Database indexes verified (see appsettings.json)
-- [ ] Encryption keys secured in Azure KeyVault
-- [ ] Health checks passing
-- [ ] Load testing completed
-- [ ] Monitoring configured
-- [ ] GDPR compliance verified
-
-### Deployment Steps
-1. Run migrations: `dotnet ef database update --context ECommerceDbContext`
-2. Configure appsettings.json with production values
-3. Run health checks: `GET /health`
-4. Monitor audit trail growth
-5. Set up alerting for anomalies
+Open Prometheus at `http://localhost:9090` and try:
+- `aspnetcore_memory_pool_pooled_bytes`
+- `http_server_request_duration_seconds_count` (after some requests)
 
 ## Cleanup
 
 ```bash
-# Stop containers
-docker-compose down
-
-# Remove data volumes
-docker-compose down -v
-
-# Delete database
-# Connect to SQL Server and: DROP DATABASE ECommerceDb;
+docker-compose down       # stop containers
+docker-compose down -v    # also remove volumes (deletes SQL data)
 ```
 
-## Documentation
+## See also
 
-- **[IMPLEMENTATION_GUIDE.md](../../docs/IMPLEMENTATION_GUIDE.md)** — Step-by-step integration
-- **[PRODUCTION_DEPLOYMENT.md](../../docs/PRODUCTION_DEPLOYMENT.md)** — Deployment checklist
-- **[PERFORMANCE_BENCHMARKS.md](../../docs/PERFORMANCE_BENCHMARKS.md)** — Performance baseline
-- **[LOAD_TESTING.md](../../docs/LOAD_TESTING.md)** — Load test scenarios
-
-## Support
-
-For issues:
-1. Check Docker containers: `docker ps`
-2. View logs: `docker logs <container>`
-3. Verify SQL Server: `sqlcmd -S localhost -U sa -P Password123! -Q "SELECT 1"`
-4. Check health: `curl http://localhost:5000/health`
-
----
-
-**This sample demonstrates production-ready patterns and is suitable for use as a template for real projects.**
+- [BENCHMARK_SUMMARY.md](../../BENCHMARK_SUMMARY.md) — performance baselines
+- [PACKAGES_OVERVIEW.md](../../PACKAGES_OVERVIEW.md) — package reference
+- [docs/](../../docs/) — feature documentation (audit.md, efcore.md, anonymization.md)

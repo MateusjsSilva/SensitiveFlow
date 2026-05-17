@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'sensitiveflow'
+    static_configs:
+      # Use host.docker.internal so Prometheus (inside container) can reach
+      # the app running on the host machine. Works on Docker Desktop.
+      - targets: ['host.docker.internal:5000']
+    metrics_path: '/metrics'
+    scrape_interval: 5s

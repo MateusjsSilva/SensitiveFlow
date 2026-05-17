@@ -1,15 +1,27 @@
 using ECommerce.Production.Sample.Infrastructure;
+using ECommerce.Production.Sample.Models;
 using ECommerce.Production.Sample.Services;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.OpenApi.Models;
+using OpenTelemetry;
 using OpenTelemetry.Metrics;
-using SensitiveFlow.Anonymization;
-using SensitiveFlow.Audit.EFCore;
+using Scalar.AspNetCore;
+using SensitiveFlow.Anonymization.Extensions;
+using SensitiveFlow.Anonymization.IncrementalExport;
+using SensitiveFlow.Anonymization.Streaming;
 using SensitiveFlow.AspNetCore;
-using SensitiveFlow.Core;
-using SensitiveFlow.EFCore;
-using SensitiveFlow.Json;
-using SensitiveFlow.Logging;
+using SensitiveFlow.AspNetCore.Context;
+using SensitiveFlow.AspNetCore.Extensions;
+using SensitiveFlow.Audit.EFCore.Alerts;
+using SensitiveFlow.Audit.EFCore.Compression;
+using SensitiveFlow.Audit.EFCore.Encryption;
+using SensitiveFlow.Audit.EFCore.Extensions;
+using SensitiveFlow.Audit.EFCore.Snapshots;
+using SensitiveFlow.Audit.Extensions;
+using SensitiveFlow.Core.Enums;
+using SensitiveFlow.EFCore.Extensions;
+using SensitiveFlow.Json.Extensions;
+using SensitiveFlow.Logging.Configuration;
+using SensitiveFlow.Logging.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +36,11 @@ builder.Services.AddEfCoreAuditStore<ECommerceDbContext>();
 
 // Anonymization features for GDPR compliance
 builder.Services.AddSensitiveFlowAnonymization();
+
+// Pseudonymizer for IP address tokenization in audit middleware.
+// HmacPseudonymizer is non-reversible — use AddTokenPseudonymizer with a durable
+// ITokenStore for use cases that require reversal.
+builder.Services.AddHmacPseudonymizer("ecommerce-sample-secret-key-32-byte-min!!");
 builder.Services.AddSingleton(new IncrementalExportOptions { Enabled = true });
 builder.Services.AddSingleton(new StreamingExportOptions
 {
@@ -84,19 +101,11 @@ builder.Services.AddSingleton(alertPolicies);
 
 // ===== Data Protection =====
 
-// JSON redaction
-builder.Services.AddSensitiveFlowJsonRedaction(options =>
-{
-    options.Enabled = true;
-    options.DefaultContext = RedactionContext.CustomerView;
-});
+// JSON redaction (use default options; DefaultMode = Mask)
+builder.Services.AddSensitiveFlowJsonRedaction();
 
-// Logging redaction
-builder.Services.AddSensitiveFlowLogging(new SensitiveLoggingOptions
-{
-    Redaction = RedactionContext.SupportView,
-    SensitivePropertyNames = new[] { "Password", "ApiKey", "Token", "CreditCard" }
-});
+// Logging redaction with default options
+builder.Services.AddSensitiveFlowLogging();
 
 // ===== Database =====
 
@@ -106,7 +115,10 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<ECommerceDbContext>(options =>
     options.UseSqlServer(connectionString, sqlOptions =>
     {
-        sqlOptions.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelaySeconds: 5);
+        sqlOptions.EnableRetryOnFailure(
+            maxRetryCount: 3,
+            maxRetryDelay: TimeSpan.FromSeconds(5),
+            errorNumbersToAdd: null);
     })
 );
 
@@ -128,36 +140,31 @@ builder.Services.AddScoped<ComplianceService>();
 builder.Services.AddScoped<AlertingService>();
 builder.Services.AddScoped<ExportService>();
 
-// ===== Controllers & OpenAPI =====
+// ===== Controllers =====
 
-builder.Services.AddControllers();
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
-{
-    options.SwaggerDoc("v1", new OpenApiInfo
+// AddControllers() with SensitiveFlow JSON redaction applied to the default
+// System.Text.Json options. Properties annotated with [PersonalData] / [SensitiveData]
+// are automatically masked, omitted, or redacted in API responses.
+builder.Services.AddControllers()
+    .AddJsonOptions(jsonOptions =>
     {
-        Title = "SensitiveFlow E-Commerce API (Production Sample)",
-        Version = "1.0",
-        Description = "Production-ready example demonstrating all SensitiveFlow features",
-        Contact = new OpenApiContact
-        {
-            Name = "SensitiveFlow",
-            Url = new Uri("https://github.com/sensitiveflow/sensitiveflow")
-        }
+        // Avoid Customer <-> Order cycle in EF navigation properties.
+        jsonOptions.JsonSerializerOptions.ReferenceHandler =
+            System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+        jsonOptions.JsonSerializerOptions.WithSensitiveDataRedaction();
     });
-});
+
 
 // ===== Health Checks =====
 
-builder.Services.AddHealthChecks()
-    .AddDbContextCheck<ECommerceDbContext>("database");
+builder.Services.AddHealthChecks();
 
 // ===== OpenTelemetry Metrics =====
 
-var meterProvider = new MeterProviderBuilder()
-    .AddAspNetCoreInstrumentation()
-    .AddPrometheusExporter()
-    .Build();
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddPrometheusExporter());
 
 // ===== Logging =====
 
@@ -170,12 +177,6 @@ builder.Logging.AddDebug();
 var app = builder.Build();
 
 // ===== Middleware =====
-
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
 
 app.UseHttpsRedirection();
 
@@ -190,8 +191,17 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health");
 
-// Prometheus metrics
-app.UseOpenTelemetryPrometheusScrapingEndpoint();
+// Serve static files (openapi.json)
+app.UseStaticFiles();
+
+// Scalar documentation - reads OpenAPI spec from openapi.json
+app.MapScalarApiReference(options =>
+{
+    options.WithOpenApiRoutePattern("/openapi.json");
+});
+
+// Prometheus scraping endpoint at /metrics
+app.MapPrometheusScrapingEndpoint();
 
 // ===== Database Migration & Seeding =====
 

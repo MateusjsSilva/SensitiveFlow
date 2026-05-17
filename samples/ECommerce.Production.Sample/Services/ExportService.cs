@@ -2,6 +2,9 @@ using ECommerce.Production.Sample.Infrastructure;
 using ECommerce.Production.Sample.Models;
 using Microsoft.EntityFrameworkCore;
 using SensitiveFlow.Anonymization;
+using SensitiveFlow.Anonymization.IncrementalExport;
+using SensitiveFlow.Anonymization.Validation;
+using SensitiveFlow.Audit;
 using SensitiveFlow.Audit.EFCore;
 
 namespace ECommerce.Production.Sample.Services;
@@ -46,20 +49,14 @@ public class ExportService
         if (customer == null)
             throw new InvalidOperationException($"Customer {customerId} not found");
 
-        // Get audit records
-        var auditRecords = await _context.AuditRecords
-            .Where(a => a.DataSubjectId == customerId)
-            .OrderBy(a => a.Timestamp)
-            .ToListAsync();
-
         var export = new DataSubjectExport
         {
             DataSubjectId = customerId,
             ExportedAt = DateTime.UtcNow,
             Customer = customer,
             Orders = customer.Orders.Where(o => o.DeletedAt == null).ToList(),
-            AuditRecords = auditRecords,
-            TotalRecords = 1 + customer.Orders.Count + auditRecords.Count
+            AuditRecords = new List<Dictionary<string, object?>>(),
+            TotalRecords = 1 + customer.Orders.Count
         };
 
         _logger.LogInformation("Exported {RecordCount} records for subject {SubjectId}",
@@ -137,8 +134,8 @@ public class DataSubjectExport
     /// <summary>Gets or sets the customer's orders.</summary>
     public ICollection<Order> Orders { get; set; } = new List<Order>();
 
-    /// <summary>Gets or sets the audit trail records.</summary>
-    public ICollection<AuditRecord> AuditRecords { get; set; } = new List<AuditRecord>();
+    /// <summary>Gets or sets the audit trail records (simplified).</summary>
+    public ICollection<Dictionary<string, object?>> AuditRecords { get; set; } = new List<Dictionary<string, object?>>();
 
     /// <summary>Gets or sets the total number of exported records.</summary>
     public int TotalRecords { get; set; }

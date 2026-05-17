@@ -31,6 +31,14 @@ public class CustomersController : ControllerBase
     /// <summary>
     /// Get all customers (response is redacted by role).
     /// </summary>
+    /// <remarks>
+    /// Returns all non-deleted customers with sensitive fields automatically masked or omitted:
+    /// - FullName: masked as first initial + asterisks
+    /// - Email: masked as first char + asterisks + domain
+    /// - Phone: masked except last 2 digits
+    /// - Address: completely omitted
+    /// - CreditCard: masked except last 4 digits
+    /// </remarks>
     /// <returns>List of customers with sensitive data redacted.</returns>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -48,6 +56,10 @@ public class CustomersController : ControllerBase
     /// Get customer by ID (response is redacted by role).
     /// </summary>
     /// <param name="id">Customer identifier</param>
+    /// <remarks>
+    /// Returns a single customer including their orders. Same redaction rules apply as GET /api/customers.
+    /// Navigation cycles (Customer.Orders.Customer) are automatically handled.
+    /// </remarks>
     /// <returns>Customer details with sensitive data redacted.</returns>
     [HttpGet("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -70,7 +82,12 @@ public class CustomersController : ControllerBase
     /// <summary>
     /// Create a new customer (automatically audited).
     /// </summary>
-    /// <param name="customer">Customer data</param>
+    /// <param name="request">Customer creation request payload.</param>
+    /// <remarks>
+    /// Creates a new customer and automatically records the change in the audit trail.
+    /// All annotated fields ([PersonalData], [SensitiveData]) are tracked.
+    /// Email is required; other fields are optional.
+    /// </remarks>
     /// <returns>Created customer with assigned ID.</returns>
     [HttpPost]
     [ProducesResponseType(StatusCodes.Status201Created)]
@@ -107,6 +124,10 @@ public class CustomersController : ControllerBase
     /// </summary>
     /// <param name="id">Customer identifier</param>
     /// <param name="request">Updated customer data</param>
+    /// <remarks>
+    /// Updates one or more customer fields. The audit interceptor records before/after values for all annotated fields.
+    /// Partial updates are supported: omitted fields are not changed.
+    /// </remarks>
     /// <returns>Updated customer.</returns>
     [HttpPut("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -123,7 +144,6 @@ public class CustomersController : ControllerBase
         customer.Email = request.Email ?? customer.Email;
         customer.Phone = request.Phone ?? customer.Phone;
         customer.Address = request.Address ?? customer.Address;
-        customer.UpdatedAt = DateTime.UtcNow;
 
         _context.Customers.Update(customer);
         await _context.SaveChangesAsync();
@@ -137,6 +157,10 @@ public class CustomersController : ControllerBase
     /// Soft delete customer (data retained for audit trail).
     /// </summary>
     /// <param name="id">Customer identifier</param>
+    /// <remarks>
+    /// Performs a soft delete: sets DeletedAt timestamp and records the change in the audit trail.
+    /// The customer record is not removed from the database, allowing GDPR compliance and audit recovery.
+    /// </remarks>
     /// <returns>No content on success.</returns>
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

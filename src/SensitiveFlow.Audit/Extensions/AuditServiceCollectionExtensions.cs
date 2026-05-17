@@ -15,6 +15,26 @@ namespace SensitiveFlow.Audit.Extensions;
 public static class AuditServiceCollectionExtensions
 {
     /// <summary>
+    /// Registers core SensitiveFlow services. This is the foundational registration call when
+    /// bootstrapping SensitiveFlow — all higher-level packages (Audit, EFCore, AspNetCore,
+    /// Anonymization) build on top of it.
+    /// </summary>
+    /// <remarks>
+    /// Currently a no-op marker method that exists to provide a uniform bootstrap entry point.
+    /// Core attributes (<see cref="SensitiveFlow.Core.Attributes.PersonalDataAttribute"/>,
+    /// <see cref="SensitiveFlow.Core.Attributes.SensitiveDataAttribute"/>, etc.) do not require
+    /// DI registration — they are discovered by reflection at runtime by the audit interceptor.
+    /// <para>
+    /// Idempotent: calling more than once is safe.
+    /// </para>
+    /// </remarks>
+    public static IServiceCollection AddSensitiveFlowCore(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services;
+    }
+
+    /// <summary>
     /// Registers a custom <see cref="IAuditStore"/> implementation as scoped.
     /// </summary>
     /// <typeparam name="TStore">

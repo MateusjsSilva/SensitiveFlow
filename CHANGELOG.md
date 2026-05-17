@@ -139,9 +139,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Compression** (`AuditRecordCompression`, `CompressionOptions`, `CompressedAuditBatch`): Storage-efficient archival of old records. Multiple algorithms (GZip, Deflate, Brotli), compression ratio tracking, batch operations with decompression.
 - **Replication** (`ReplicationOptions`, `ReplicationStatus`, `ReplicationStrategy`): Multi-region high availability for audit trails. Strategies: Synchronous, Asynchronous, EventualConsistency. Multiple replica connections, automatic retry with backoff, consistency verification, replica status tracking.
 
+### Added - Extension Methods (DI Registration)
+
+- **`AddSensitiveFlowCore()`**: Foundational DI registration marker. All higher-level packages build on this call. Idempotent and suitable as the first SensitiveFlow registration.
+- **`AddSensitiveFlowAnonymization()`**: Aggregating registration for anonymization package. Registers `IDataSubjectErasureService`, `IDataSubjectExporter`, `AnonymizationValidator`, and `ExportDeltaTracker` in a single call without requiring store/pseudonymizer selection.
+- **`AddHmacPseudonymizer(secretKey)`**: Convenience method for registering `HmacPseudonymizer` with a secret key. Deterministic, non-reversible pseudonymization suitable for join keys across systems.
+
 ### Added - Production Sample & Integration Tests
 
 - **ECommerce.Production.Sample**: Complete production-ready e-commerce application demonstrating all SensitiveFlow features. Includes REST API with CRUD operations, automatic audit trail via EF Core interceptor, GDPR data export with linked data discovery, anomaly detection (bulk delete, multiple IPs), anonymization validation (K-anonymity, L-diversity), and comprehensive configuration examples.
+- **Scalar interactive API documentation**: Added Scalar UI for interactive API exploration with request/response examples. Includes comprehensive OpenAPI spec with all endpoints, request/response schemas, and redaction behavior documentation.
+- **Enhanced XML documentation**: Updated all controller endpoint XML docs with detailed remarks explaining redaction strategies, soft delete behavior, partial update support, and audit trail integration.
+- **Production-ready infrastructure**: Docker Compose setup with SQL Server, Redis, and Prometheus. Full health checks, Prometheus metrics export for Kestrel and HTTP requests, and automated database migrations with seed data.
 - **Integration test suites**: `AnonymizationIntegrationTests.cs` (191 tests covering incremental export tracking, streaming exports, linked discovery, anonymization validation) and `EFCoreIntegrationTests.cs` (91 tests covering snapshot integrity, encryption, query building, alerts, compression, replication).
 - **Documentation updates**: Added "Advanced Features" sections to `docs/anonymization.md`, `docs/audit.md`, and `docs/efcore.md` with code examples and performance characteristics. All sections reference `BENCHMARK_SUMMARY.md` for performance baselines.
 
