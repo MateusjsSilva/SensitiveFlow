@@ -28,8 +28,26 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
 });
 ```
 
-## Possible Improvements
+## Advanced Features
 
-1. **Delta compression** — Only store changed fields
-2. **JSON patch format** — RFC 6902 standard format
-3. **Version control** — Full history with branching
+### Delta Compression
+- **`DeltaCompressionOptions`** & **`SnapshotDelta`** — Optimize storage by tracking only changes
+  - Multiple compression algorithms (GZip, Deflate, Brotli)
+  - Minimum size threshold for compression
+  - Compression ratio tracking
+  - Change counting and field deletion tracking
+
+### JSON Patch Format
+- **`JsonPatchOperation`** & **`JsonPatchDocument`** — RFC 6902 standard format
+  - Supports all RFC 6902 operations (add, remove, replace, move, copy, test)
+  - Factory methods for common operations
+  - Operation validation
+  - Compatible with standard JSON Patch clients
+
+### Version Control
+- **`SnapshotVersion`** & **`SnapshotBranch`** — Complete history with branching
+  - Parent-child version relationships
+  - Multiple branch support (main, feature branches)
+  - Merge commit tracking
+  - Branching point detection
+  - Reversibility tracking

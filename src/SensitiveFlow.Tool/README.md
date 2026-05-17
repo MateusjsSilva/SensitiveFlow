@@ -84,10 +84,47 @@ sensitiveflow report \
 sensitiveflow list-types --all
 ```
 
-## Possible Improvements
+## Advanced Features
 
-1. **Interactive wizard** — Setup new projects
-2. **CI/CD integration** — Exit codes for pipeline gates
-3. **Configuration scaffolding** — Generate boilerplate
-4. **Diff reports** — Compare before/after
-5. **Performance analysis** — Benchmark redaction overhead
+### Interactive Wizard
+- **`SetupWizardOptions`** & **`SetupWizardResult`** — Guided project setup
+  - Database system selection (SqlServer, PostgreSQL, SQLite, MySQL)
+  - Sample entity generation
+  - Configuration scaffolding
+  - Automatic package installation verification
+  - File creation tracking and reporting
+
+### CI/CD Integration
+- **`CiCdExitCodePolicy`** & **`CiCdGateCheckResult`** — Pipeline gate integration
+  - Configurable exit codes for different failure types
+  - Severity-based filtering (Info, Warning, Error)
+  - Failure report generation (JSON, XML, HTML, Markdown)
+  - Issue categorization with recommendations
+  - Gate check issue tracking
+
+### Configuration Scaffolding
+- **`ConfigurationScaffolder`** — Generate boilerplate code
+  - Template types (Minimal, Standard, Full, Custom)
+  - Service registration templates
+  - Sample entity generation
+  - DbContext configuration snippets
+  - EditorConfig rule generation
+  - JSON redaction configuration examples
+
+### Diff Reports
+- **`DiffReport`**, **`FieldChange`**, **`RedactionRuleChange`** — Compare snapshots
+  - Entity addition/removal tracking
+  - Field change detection
+  - Redaction rule comparison
+  - Configuration change detection
+  - Risk level assessment (Low, Medium, High, Critical)
+  - Breaking change identification
+
+### Performance Analysis
+- **`RedactionBenchmark`** & **`BenchmarkOptions`** — Measure redaction overhead
+  - Multi-mode benchmarking (Mask, Redact, Omit, Pseudonymize)
+  - Throughput calculation (records/sec)
+  - Per-record timing in microseconds
+  - Overhead percentage analysis
+  - Performance impact classification
+  - Memory usage measurement option

@@ -48,6 +48,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fluent audit assertions** (`AuditAssertionExtensions`): Intent-revealing test assertions (ShouldHaveAudited, ShouldHaveCreatedEntity, etc.).
 - **Custom masking rules** (`IMaskingStrategy` + `MaskingStrategyRegistry`): Pluggable masking strategies with built-in implementations (phone, creditcard, ipaddress). Extensible via `SensitiveLoggingOptions.MaskingStrategies`.
 - **Log sampling filter** (`LogSamplingFilter`): Probabilistic sampling of log entries containing sensitive fields to reduce volume in high-throughput scenarios. Configurable rate (0.0–1.0).
+
+### Added - SensitiveFlow.Audit.EFCore.Outbox (Preview.4)
+
+- **Event filtering** (`EventRoutingOptions`): Route different audit record types to different message topics/queues. Case-insensitive type matching with configurable default topic.
+- **Dead letter queue** (`DeadLetterQueueOptions`, `DeadLetterQueueEntry`): Handle permanently failed publication attempts. Configurable max retries, exponential backoff, and optional exception details for debugging.
+- **Backpressure handling** (`BackpressurePolicy`, `BackpressureManager`): Prevent downstream overload with adaptive backpressure. High/low water marks for pause/resume, batch size limits, and configurable concurrency.
+
+### Added - SensitiveFlow.Audit.Snapshots.EFCore (Preview.4)
+
+- **Delta compression** (`DeltaCompressionOptions`, `SnapshotDelta`): Optimize snapshot storage by tracking only changed fields. Support for GZip, Deflate, and Brotli compression with compression ratio tracking.
+- **JSON Patch format** (`JsonPatchOperation`, `JsonPatchDocument`): RFC 6902-compliant change representation. Factory methods for all operations (add, remove, replace, move, copy, test) with validation.
+- **Version control** (`SnapshotVersion`, `SnapshotBranch`): Git-like history tracking with parent-child relationships, branching, merge commits, and reversibility tracking.
+
+### Added - SensitiveFlow.EFCore (Preview.4)
+
+- **Raw SQL interceptor** (`RawSqlAuditOptions`, `RawSqlAuditRecord`): Audit raw SQL command executions with query hash deduplication. Optional parameter capture, execution plan tracking, and exclusion patterns for monitoring queries.
+- **EF Core migrations support** (`MigrationAuditOptions`, `MigrationAuditRecord`): Track schema and data migration changes. Captures column additions/removals, data operation details, and migration sequencing.
+- **Record compression** (`RecordCompressionOptions`, `CompressedAuditRecord`): Aggregate multiple audit changes per subject/session. Time-based and count-based compression strategies with operation aggregation.
+- **Replay testing with fixtures** (`AuditReplayFixture`, `ReplayTestBuilder`, `AuditSnapshot`, `EntitySnapshot`): Capture and replay audit scenarios for testing. Fluent builder API with validation and metadata support.
+
+### Added - SensitiveFlow.Tool (Preview.4)
+
+- **Interactive wizard** (`SetupWizardOptions`, `SetupWizardResult`): Guided project setup with database selection, sample generation, and configuration scaffolding. File creation tracking and detailed reporting.
+- **CI/CD integration** (`CiCdExitCodePolicy`, `CiCdGateCheckResult`, `GateCheckIssue`): Pipeline gate integration with customizable exit codes. Severity-based filtering, failure reports in multiple formats (JSON/XML/HTML/Markdown).
+- **Configuration scaffolding** (`ConfigurationScaffolder`, `ScaffoldingOptions`): Generate boilerplate code templates (Minimal/Standard/Full). Service registration, sample entities, DbContext configuration, EditorConfig rules, and JSON redaction examples.
+- **Diff reports** (`DiffReport`, `FieldChange`, `RedactionRuleChange`, `ConfigurationChange`): Compare before/after snapshots with risk assessment. Tracks entity/field changes, redaction rule modifications, and breaking changes.
+- **Performance analysis** (`RedactionBenchmark`, `BenchmarkOptions`): Measure redaction overhead across modes. Throughput calculation, per-record timing, overhead percentage, and performance impact classification.
 - **Conditional redaction by role** (`IRedactionContextResolver`, `ClaimsPrincipalRedactionContextResolver`): Resolve which `RedactionContext` applies during JSON serialization based on current context. Built-in resolver maps `ClaimsPrincipal` roles to context values (`AdminView`, `SupportView`, `CustomerView`). Enables role-based JSON filtering without external dependencies.
 - **Custom masking strategies** (`IJsonMaskingStrategy`, `JsonMaskingStrategyRegistry`): Pluggable masking strategies for JSON properties with built-in implementations (email, phone, creditcard, ssn, ipaddress). Extensible registry allows custom domain-specific masking.
 - **Lazy redaction** (`LazyRedactionWrapper<T>`): Defer masking until actual serialization occurs. Beneficial for large object graphs where many properties are never serialized. Reduces unnecessary computation in Newtonsoft.Json scenarios.

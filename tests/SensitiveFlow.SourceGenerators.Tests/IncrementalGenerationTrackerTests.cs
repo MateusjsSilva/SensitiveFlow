@@ -71,17 +71,17 @@ public class IncrementalGenerationTrackerTests
     }
 
     [Fact]
-    public void GetTypesNeedingRegeneration_ReturnsOnlyModified()
+    public void ModifiedTypes_ReturnsOnlyMarkedTypes()
     {
         var tracker = new IncrementalGenerationTracker();
         tracker.MarkAsModified("Type1");
         tracker.MarkAsModified("Type2");
 
-        var needsRegen = tracker.GetTypesNeedingRegeneration().ToList();
+        var modifiedTypes = tracker.ModifiedTypes.ToList();
 
-        needsRegen.Should().HaveCount(2);
-        needsRegen.Should().Contain("Type1");
-        needsRegen.Should().Contain("Type2");
+        modifiedTypes.Should().HaveCount(2);
+        modifiedTypes.Should().Contain("Type1");
+        modifiedTypes.Should().Contain("Type2");
     }
 
     [Fact]

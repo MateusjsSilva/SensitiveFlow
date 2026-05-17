@@ -86,7 +86,7 @@ public class ThreadSafeAuditStoreTests
     }
 
     [Fact]
-    public void MultiThreaded_MixedOperations_IsThreadSafe()
+    public async Task MultiThreaded_MixedOperations_IsThreadSafe()
     {
         var store = new ThreadSafeAuditStore();
         var tasks = new List<Task>();
@@ -119,7 +119,7 @@ public class ThreadSafeAuditStoreTests
             }
         }));
 
-        Task.WaitAll(tasks.ToArray());
+        await Task.WhenAll(tasks.ToArray());
 
         store.RecordCount.Should().Be(100);
     }

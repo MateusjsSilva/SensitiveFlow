@@ -316,7 +316,7 @@ public class AspNetCoreEFCoreEnhancementsTests
 
         summary.Should().Contain("Operations: 2");
         summary.Should().Contain("Fields: 3");
-        summary.Should().Match("*AvgTime: 7*ms");
+        summary.Should().MatchRegex(@"AvgTime:\s+7[.,]50ms");
     }
 
     // Test entities

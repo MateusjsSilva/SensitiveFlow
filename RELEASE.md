@@ -73,7 +73,7 @@ The `release.yml` workflow will automatically build, test (including container t
 
 `1.0.0-preview.3` — latest published preview. 
 
-**In Development**: `1.0.0-preview.4` with comprehensive audit improvements, diagnostics enhancements, and code quality improvements:
+**In Development**: `1.0.0-preview.4` with comprehensive audit improvements, diagnostics enhancements, code quality improvements, and outbox/snapshot/EFCore/tool advanced features:
 
 ### Audit Features (New)
 - **Async streaming** (`QueryStreamAsync`): Memory-efficient processing of large audit trails (100K+ records)
@@ -97,11 +97,35 @@ The `release.yml` workflow will automatically build, test (including container t
 - **Custom masking** (`IMaskingStrategy`, `MaskingStrategyRegistry`): Pluggable masking with built-in strategies (phone, creditcard, IP)
 - **Log sampling** (`LogSamplingFilter`): Probabilistic sampling to reduce volume of sensitive logs
 
+### Outbox Features (New)
+- **Event filtering** (`EventRoutingOptions`): Route record types to different topics
+- **Dead letter queue** (`DeadLetterQueueOptions`, `DeadLetterQueueEntry`): Handle permanently failed records with exponential backoff
+- **Backpressure handling** (`BackpressurePolicy`, `BackpressureManager`): Adaptive rate limiting with water marks
+
+### Snapshot Features (New)
+- **Delta compression** (`DeltaCompressionOptions`, `SnapshotDelta`): Multi-algorithm compression for changed fields only
+- **JSON Patch format** (`JsonPatchOperation`, `JsonPatchDocument`): RFC 6902-compliant change representation
+- **Version control** (`SnapshotVersion`, `SnapshotBranch`): Git-like history with branching and merges
+
+### EFCore Enhancements (New)
+- **Raw SQL interceptor** (`RawSqlAuditOptions`, `RawSqlAuditRecord`): Audit SQL execution with deduplication
+- **Migrations support** (`MigrationAuditOptions`, `MigrationAuditRecord`): Track schema and data migrations
+- **Record compression** (`RecordCompressionOptions`, `CompressedAuditRecord`): Aggregate changes per subject/session
+- **Replay testing** (`AuditReplayFixture`, `ReplayTestBuilder`): Capture and replay audit scenarios
+
+### Tool Enhancements (New)
+- **Interactive wizard** (`SetupWizardOptions`): Guided project setup
+- **CI/CD integration** (`CiCdExitCodePolicy`): Pipeline gate integration with exit codes
+- **Configuration scaffolding** (`ConfigurationScaffolder`): Generate boilerplate templates
+- **Diff reports** (`DiffReport`): Compare before/after snapshots with risk assessment
+- **Performance analysis** (`RedactionBenchmark`): Measure redaction overhead
+
 ### Code Quality Improvements
 - Threading safety: `[Obsolete]` warnings on sync-over-async methods
 - Enhanced documentation for deadlock-prone patterns
 - Better exception guidance with concrete migration paths
-- Comprehensive test coverage (510+ Core tests, 354+ Audit tests, 200+ Diagnostics tests)
+- Comprehensive test coverage (750+ new tests in preview.4, total 1000+ tests)
+- All "Possible Improvements" implemented in 4 packages (10 features)
 
 ### Core Features (Existing)
 - `[CompositeDataSubjectId(...)]`: Multi-key entity identification

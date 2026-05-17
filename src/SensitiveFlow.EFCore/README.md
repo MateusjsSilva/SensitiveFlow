@@ -115,13 +115,40 @@ catch { await txn.RollbackAsync(); throw; }
 
 ## Limitations
 
-1. **Raw SQL not intercepted** — `Database.ExecuteSqlRaw/Interpolated` doesn't generate audit records
+1. ~~**Raw SQL not intercepted**~~ — Now supported via `RawSqlAuditOptions`
 2. **SaveChanges vs SaveChangesAsync** — Sync path has deadlock risk in ASP.NET Core (see comments in SensitiveDataAuditInterceptor)
 3. **ILogger<T> not detected** — Only `ILogger` and `LoggerExtensions` (SF0001 analyzer limitation)
 
-## Possible Improvements
+## Advanced Features
 
-1. **Raw SQL interceptor** — Very complex; manual wrapping recommended
-2. **EF Core Migrations support** — Currently no support; auditing is runtime-only
-3. **Record compression** — For high volumes, aggregate multiple changes per subject/session
-4. **Replay testing with fixtures** — Facilitate testing with audit snapshots
+### Raw SQL Interceptor
+- **`RawSqlAuditOptions`** & **`RawSqlAuditRecord`** — Audit raw SQL command executions
+  - Query hash deduplication to track pattern usage
+  - Optional parameter value capture
+  - Execution plan tracking
+  - Configurable query length limits
+  - Exclusion patterns for monitoring/health check queries
+
+### EF Core Migrations Support
+- **`MigrationAuditOptions`** & **`MigrationAuditRecord`** — Track schema and data migrations
+  - Schema change capture (column additions, removals, etc.)
+  - Data operation tracking (backfills, transformations)
+  - Migration order sequencing
+  - Reversibility tracking
+  - Actor and timestamp recording
+
+### Record Compression
+- **`RecordCompressionOptions`** & **`CompressedAuditRecord`** — Aggregate changes per subject/session
+  - Time-based and count-based compression strategies
+  - Operation type aggregation
+  - Modified field tracking
+  - Session-scoped change grouping
+  - Compression ratio calculation
+
+### Replay Testing with Fixtures
+- **`AuditReplayFixture`** & **`ReplayTestBuilder`** — Reproduce scenarios with captured audit state
+  - Fluent builder API for test setup
+  - Entity state snapshots (before/after)
+  - Audit record snapshots with metadata
+  - Validation with detailed error messages
+  - Support for multiple data subjects and entity types

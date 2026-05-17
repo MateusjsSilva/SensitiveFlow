@@ -36,8 +36,24 @@ OutboxProcessor (background)
 - No audit loss due to network failures
 - Decoupled from external systems
 
-## Possible Improvements
+## Advanced Features
 
-1. **Event filtering** — Route different record types to different topics
-2. **Dead letter queue** — Handle permanently failed records
-3. **Backpressure handling** — Limit publishing rate
+### Event Filtering
+- **`EventRoutingOptions`** — Route different record types to different topics
+  - Case-insensitive type matching
+  - Configurable default topic
+  - Dynamic topic resolution
+
+### Dead Letter Queue
+- **`DeadLetterQueueOptions`** & **`DeadLetterQueueEntry`** — Handle permanently failed records
+  - Configurable max retry attempts
+  - Exponential backoff with customizable multiplier
+  - Optional exception details for debugging
+  - Separate DLQ topic for failed messages
+
+### Backpressure Handling
+- **`BackpressurePolicy`** & **`BackpressureManager`** — Prevent downstream overload
+  - Adaptive backpressure with high/low water marks
+  - Batch size and concurrency limits
+  - Configurable inter-batch delays
+  - Automatic pause/resume based on queue size
