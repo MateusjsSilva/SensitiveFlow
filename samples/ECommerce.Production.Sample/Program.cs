@@ -19,9 +19,13 @@ using SensitiveFlow.Audit.EFCore.Snapshots;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
 using SensitiveFlow.EFCore.Extensions;
+using SensitiveFlow.EFCore.Interceptors;
 using SensitiveFlow.Json.Extensions;
 using SensitiveFlow.Logging.Configuration;
 using SensitiveFlow.Logging.Extensions;
+
+Console.WriteLine(">>> PROCESS STARTED");
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -112,14 +116,25 @@ builder.Services.AddSensitiveFlowLogging();
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Server=(localdb)\\mssqllocaldb;Database=ECommerceDb;Trusted_Connection=true;";
 
-builder.Services.AddDbContext<ECommerceDbContext>(options =>
-    options.UseSqlServer(connectionString, sqlOptions =>
-    {
-        sqlOptions.EnableRetryOnFailure(
-            maxRetryCount: 3,
-            maxRetryDelay: TimeSpan.FromSeconds(5),
-            errorNumbersToAdd: null);
-    })
+// IDbContextFactory<T> is needed by EfCoreAuditStore to open short-lived contexts for
+// audit-row writes. The scoped DbContext (AddDbContext) is what controllers/services
+// inject. The audit interceptor is a singleton — safe to share across both code paths.
+builder.Services.AddDbContextFactory<ECommerceDbContext>((sp, options) =>
+    options
+        .UseSqlServer(connectionString, sqlOptions =>
+        {
+            sqlOptions.EnableRetryOnFailure(
+                maxRetryCount: 3,
+                maxRetryDelay: TimeSpan.FromSeconds(5),
+                errorNumbersToAdd: null);
+        })
+        .UseSensitiveFlowAudit(sp)
+);
+
+builder.Services.AddDbContext<ECommerceDbContext>((sp, options) =>
+    options
+        .UseSqlServer(connectionString)
+        .UseSensitiveFlowAudit(sp)
 );
 
 // ===== AspNetCore Integration =====
@@ -154,6 +169,18 @@ builder.Services.AddControllers()
         jsonOptions.JsonSerializerOptions.WithSensitiveDataRedaction();
     });
 
+// OpenAPI/Swagger for documentation (JSON only, no UI - Scalar will provide the UI)
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+    {
+        Title = "ECommerce API",
+        Version = "1.0.0",
+        Description = "GDPR/LGPD compliant e-commerce with automatic audit trails"
+    });
+});
+
+
 
 // ===== Health Checks =====
 
@@ -176,9 +203,15 @@ builder.Logging.AddDebug();
 
 var app = builder.Build();
 
+Console.WriteLine(">>> APP BUILT, ABOUT TO MIGRATE");
+
+
 // ===== Middleware =====
 
 app.UseHttpsRedirection();
+
+// Swagger JSON generation (must come before UseRouting)
+app.UseSwagger();
 
 // SensitiveFlow middleware for audit context extraction
 app.UseMiddleware<SensitiveFlowAuditMiddleware>();
@@ -191,13 +224,11 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health");
 
-// Serve static files (openapi.json)
-app.UseStaticFiles();
-
-// Scalar documentation - reads OpenAPI spec from openapi.json
+// Scalar UI - interactive API documentation (reads from /swagger/v1/swagger.json)
 app.MapScalarApiReference(options =>
 {
-    options.WithOpenApiRoutePattern("/openapi.json");
+    options.OpenApiRoutePattern = "/swagger/v1/swagger.json";
+    options.Title = "ECommerce API";
 });
 
 // Prometheus scraping endpoint at /metrics
@@ -207,17 +238,40 @@ app.MapPrometheusScrapingEndpoint();
 
 using (var scope = app.Services.CreateScope())
 {
-    var context = scope.ServiceProvider.GetRequiredService<ECommerceDbContext>();
+    Console.WriteLine(">>> Entered scope");
 
-    // Run migrations
-    if (context.Database.GetPendingMigrations().Any())
+    Console.WriteLine(">>> Resolving DbContext...");
+    var context = scope.ServiceProvider.GetRequiredService<ECommerceDbContext>();
+    Console.WriteLine(">>> DbContext resolved");
+
+    try
     {
-        context.Database.Migrate();
+        Console.WriteLine(">>> Calling CanConnect...");
+        var ok = context.Database.CanConnect();
+        Console.WriteLine($">>> CanConnect = {ok}");
+
+        Console.WriteLine(">>> Calling GetPendingMigrations...");
+        var pending = context.Database.GetPendingMigrations().ToList();
+        Console.WriteLine($">>> Pending migrations: {pending.Count}");
+
+        if (pending.Any())
+        {
+            Console.WriteLine(">>> Running Migrate...");
+            context.Database.Migrate();
+            Console.WriteLine(">>> Migrate done");
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($">>> DB FAILED: {ex.GetType().Name}: {ex.Message}");
+        if (ex.InnerException is not null) Console.WriteLine($">>> INNER: {ex.InnerException.GetType().Name}: {ex.InnerException.Message}");
+        throw;
     }
 
     // Seed sample data
     if (!context.Customers.Any())
     {
+        Console.WriteLine(">>> Seeding...");
         var customers = new[]
         {
             new ECommerce.Production.Sample.Models.Customer

@@ -321,7 +321,94 @@ public sealed class SensitiveDataAuditInterceptorTests
 
         await db.Invoking(c => c.SaveChangesAsync())
             .Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*no 'DataSubjectId'*");
+            .WithMessage("*has no data subject identifier*");
+    }
+
+    private sealed class AttributeMarkedEntity
+    {
+        [DataSubjectId]
+        public string Id { get; set; } = "attr-marked-1";
+
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = "attr@example.com";
+    }
+
+    private sealed class AttributeMarkedDbContext : DbContext
+    {
+        public AttributeMarkedDbContext(SensitiveDataAuditInterceptor interceptor)
+            : base(new DbContextOptionsBuilder()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .AddInterceptors(interceptor)
+                .Options) { }
+
+        public DbSet<AttributeMarkedEntity> Items => Set<AttributeMarkedEntity>();
+    }
+
+    [Fact]
+    public async Task AuditRecord_UsesProperty_MarkedWithDataSubjectIdAttribute()
+    {
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+        var db = new AttributeMarkedDbContext(interceptor);
+        db.Database.EnsureCreated();
+
+        db.Items.Add(new AttributeMarkedEntity { Id = "subject-abc" });
+        await db.SaveChangesAsync();
+
+        var records = await store.QueryByDataSubjectAsync("subject-abc");
+        records.Should().NotBeEmpty();
+    }
+
+    private sealed class OwnedProfile
+    {
+        // No DataSubjectId here — the audit interceptor must walk up to the owner.
+        [PersonalData(Category = DataCategory.Identification)]
+        public DateTime? DateOfBirth { get; set; }
+    }
+
+    private sealed class OwnerEntity
+    {
+        [DataSubjectId]
+        public string Id { get; set; } = "owner-1";
+
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = "owner@example.com";
+
+        public OwnedProfile? Profile { get; set; }
+    }
+
+    private sealed class OwnedTypeDbContext : DbContext
+    {
+        public OwnedTypeDbContext(SensitiveDataAuditInterceptor interceptor)
+            : base(new DbContextOptionsBuilder()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .AddInterceptors(interceptor)
+                .Options) { }
+
+        public DbSet<OwnerEntity> Owners => Set<OwnerEntity>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<OwnerEntity>().OwnsOne(o => o.Profile);
+    }
+
+    [Fact]
+    public async Task AuditRecord_OwnedType_InheritsSubjectId_FromOwner()
+    {
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+        var db = new OwnedTypeDbContext(interceptor);
+        db.Database.EnsureCreated();
+
+        db.Owners.Add(new OwnerEntity
+        {
+            Id = "owner-xyz",
+            Profile = new OwnedProfile { DateOfBirth = new DateTime(1990, 1, 1) }
+        });
+        await db.SaveChangesAsync();
+
+        var records = await store.QueryByDataSubjectAsync("owner-xyz");
+        records.Should().Contain(r => r.Field == "Email");
+        records.Should().Contain(r => r.Field == "DateOfBirth");
     }
 
     private sealed class UserIdAliasEntity

@@ -11,7 +11,10 @@ public class Order
     /// <summary>Gets or sets the order identifier.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
-    /// <summary>Gets or sets the associated customer identifier.</summary>
+    /// <summary>Gets or sets the associated customer identifier. The customer is the data
+    /// subject — audit rows for sensitive order fields (e.g. PaymentMethod) correlate to
+    /// the customer who placed the order, not to the order id itself.</summary>
+    [DataSubjectId]
     public string CustomerId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the associated customer.</summary>

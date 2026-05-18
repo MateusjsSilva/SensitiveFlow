@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.Core.Interfaces;
@@ -13,7 +14,19 @@ namespace SensitiveFlow.EFCore.Extensions;
 public static class EFCoreServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the <see cref="SensitiveDataAuditInterceptor"/> as scoped.
+    /// Registers the <see cref="SensitiveDataAuditInterceptor"/> as singleton.
+    /// <para>
+    /// The interceptor is safe as singleton because it resolves <see cref="IAuditContext"/>
+    /// and <see cref="IPseudonymizer"/> lazily from the active <see cref="DbContext"/>'s
+    /// service provider on every <c>SaveChanges</c>, so request-scoped implementations
+    /// (e.g. <c>HttpAuditContext</c>) flow through correctly.
+    /// </para>
+    /// <para>
+    /// Registering as singleton avoids the captive-dependency deadlock that happens when
+    /// <see cref="IDbContextFactory{TContext}"/> (singleton) and <see cref="DbContext"/>
+    /// (scoped) are both registered against the same <c>TContext</c> — which is the
+    /// natural setup when <c>EfCoreAuditStore</c> shares the application's DbContext.
+    /// </para>
     /// <para>
     /// <see cref="IAuditContext"/> is registered as <see cref="NullAuditContext"/> only when
     /// no prior registration exists, so calling <c>AddSensitiveFlowAspNetCore()</c> before or
@@ -23,8 +36,37 @@ public static class EFCoreServiceCollectionExtensions
     public static IServiceCollection AddSensitiveFlowEFCore(this IServiceCollection services)
     {
         services.TryAddSingleton<IAuditContext>(NullAuditContext.Instance);
-        services.AddScoped<SensitiveDataAuditInterceptor>();
+        services.AddSingleton<SensitiveDataAuditInterceptor>();
         return services;
+    }
+
+    /// <summary>
+    /// Attaches the <see cref="SensitiveDataAuditInterceptor"/> to the DbContext options.
+    /// Use this inside <c>AddDbContext</c> to enable automatic audit trail for entities
+    /// annotated with <c>[PersonalData]</c> or <c>[SensitiveData]</c>.
+    /// </summary>
+    /// <param name="optionsBuilder">The DbContext options builder.</param>
+    /// <param name="serviceProvider">The application service provider.</param>
+    /// <returns>The same options builder for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// services.AddSensitiveFlowEFCore();
+    /// services.AddDbContext&lt;AppDbContext&gt;((sp, options) =&gt;
+    ///     options
+    ///         .UseSqlServer(connectionString)
+    ///         .UseSensitiveFlowAudit(sp));
+    /// </code>
+    /// </example>
+    public static DbContextOptionsBuilder UseSensitiveFlowAudit(
+        this DbContextOptionsBuilder optionsBuilder,
+        IServiceProvider serviceProvider)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+
+        var interceptor = serviceProvider.GetRequiredService<SensitiveDataAuditInterceptor>();
+        optionsBuilder.AddInterceptors(interceptor);
+        return optionsBuilder;
     }
 
     /// <summary>

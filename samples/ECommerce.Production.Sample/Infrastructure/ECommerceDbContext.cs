@@ -2,6 +2,7 @@ using ECommerce.Production.Sample.Models;
 using Microsoft.EntityFrameworkCore;
 using SensitiveFlow.Audit;
 using SensitiveFlow.Audit.EFCore;
+using SensitiveFlow.Audit.EFCore.Entities;
 using SensitiveFlow.EFCore;
 
 namespace ECommerce.Production.Sample.Infrastructure;
@@ -19,6 +20,9 @@ public class ECommerceDbContext : DbContext
 
     /// <summary>Gets or sets the order items table.</summary>
     public DbSet<OrderItem> OrderItems { get; set; } = null!;
+
+    /// <summary>Gets or sets the audit records table.</summary>
+    public DbSet<AuditRecordEntity> AuditRecords { get; set; } = null!;
 
     /// <summary>Initializes a new instance of the <see cref="ECommerceDbContext"/> class.</summary>
     public ECommerceDbContext(DbContextOptions<ECommerceDbContext> options) : base(options)

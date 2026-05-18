@@ -15,6 +15,7 @@ public static class SensitiveMemberCache
     private static readonly ConcurrentDictionary<Type, AnnotatedProperties> Cache = new();
     private static readonly ConcurrentDictionary<Type, GeneratedSensitiveType> Generated = new();
     private static readonly ConcurrentDictionary<(Type, string), RedactionAttribute?> RedactionCache = new();
+    private static readonly ConcurrentDictionary<Type, PropertyInfo?> DataSubjectIdCache = new();
 
     /// <summary>
     /// Registers source-generated metadata for sensitive and retention members.
@@ -68,6 +69,40 @@ public static class SensitiveMemberCache
 
             return prop.GetCustomAttribute<RedactionAttribute>()
                 ?? GetInterfaceAttribute<RedactionAttribute>(type, prop);
+        });
+    }
+
+    /// <summary>
+    /// Returns the property marked with <see cref="DataSubjectIdAttribute"/> on
+    /// <paramref name="type"/>, or <c>null</c> if none is present. Multiple matches throw
+    /// <see cref="InvalidOperationException"/> — an entity must have exactly one subject id.
+    /// </summary>
+    public static PropertyInfo? GetDataSubjectIdProperty(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+
+        return DataSubjectIdCache.GetOrAdd(type, static t =>
+        {
+            PropertyInfo? match = null;
+            foreach (var property in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (!Attribute.IsDefined(property, typeof(DataSubjectIdAttribute)))
+                {
+                    continue;
+                }
+
+                if (match is not null)
+                {
+                    throw new InvalidOperationException(
+                        $"Entity '{t.Name}' declares [DataSubjectId] on more than one property " +
+                        $"('{match.Name}' and '{property.Name}'). Use [CompositeDataSubjectId] when the " +
+                        "subject is identified by multiple columns.");
+                }
+
+                match = property;
+            }
+
+            return match;
         });
     }
 

@@ -209,7 +209,7 @@ public sealed class EfCoreAuditStoreEdgeCaseTests
     [Fact]
     public void Constructor_RejectsNullFactory()
     {
-        var act = () => new EfCoreAuditStore<AuditDbContext>(null!);
+        var act = () => new EfCoreAuditStore<AuditDbContext>((IDbContextFactory<AuditDbContext>)null!);
 
         act.Should().Throw<ArgumentNullException>();
     }
