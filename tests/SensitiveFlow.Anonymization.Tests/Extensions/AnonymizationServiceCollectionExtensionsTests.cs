@@ -6,12 +6,25 @@ using SensitiveFlow.Anonymization.Erasure;
 using SensitiveFlow.Anonymization.Export;
 using SensitiveFlow.Anonymization.Extensions;
 using SensitiveFlow.Anonymization.Pseudonymizers;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Interfaces;
 
 namespace SensitiveFlow.Anonymization.Tests.Extensions;
 
 public sealed class AnonymizationServiceCollectionExtensionsTests
 {
+    [Fact]
+    public void UseHmacPseudonymizer_BuilderShortcut_RegistersHmacPseudonymizer()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlow(sf => sf.UseHmacPseudonymizer("benchmark-secret-key-32-bytes-min!!"));
+
+        var pseudonymizer = services.BuildServiceProvider().GetRequiredService<IPseudonymizer>();
+        pseudonymizer.Should().BeOfType<HmacPseudonymizer>();
+        pseudonymizer.Should().BeAssignableTo<INonReversiblePseudonymizer>();
+    }
+
     [Fact]
     public void AddTokenStore_RegistersITokenStore()
     {

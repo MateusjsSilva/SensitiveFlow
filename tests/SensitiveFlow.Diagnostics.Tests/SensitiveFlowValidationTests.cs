@@ -4,6 +4,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using SensitiveFlow.AspNetCore.Diagnostics;
 using SensitiveFlow.AspNetCore.Extensions;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Audit.Outbox;
 using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Core.Attributes;
@@ -294,11 +295,44 @@ public sealed class SensitiveFlowValidationTests
     public void AddSensitiveFlow_RegistersSharedOptions()
     {
         var services = new ServiceCollection();
-        services.AddSensitiveFlow(options => options.UseProfile(SensitiveFlowProfile.Strict));
+        services.AddSensitiveFlow(sf => sf.UseProfile(SensitiveFlowProfile.Strict));
 
         var options = services.BuildServiceProvider().GetRequiredService<SensitiveFlowOptions>();
 
         options.Profile.Should().Be(SensitiveFlowProfile.Strict);
+    }
+
+    [Fact]
+    public void UseStartupValidation_RegistersValidatorWithSensibleDefaults()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IAuditStore, HealthyAuditStore>();
+
+        services.AddSensitiveFlow(sf => sf.UseStartupValidation());
+
+        var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<SensitiveFlowValidationOptions>();
+
+        options.RequireAuditStore.Should().BeTrue();
+        options.FailOnError.Should().BeTrue();
+        provider.GetService<SensitiveFlowConfigurationValidator>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void UseStartupValidation_RespectsCallerOverrides()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlow(sf => sf.UseStartupValidation(opts =>
+        {
+            opts.RequireAuditStore = false;
+            opts.FailOnError = false;
+        }));
+
+        var options = services.BuildServiceProvider().GetRequiredService<SensitiveFlowValidationOptions>();
+
+        options.RequireAuditStore.Should().BeFalse();
+        options.FailOnError.Should().BeFalse();
     }
 
     [Fact]

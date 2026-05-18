@@ -29,6 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`INonReversiblePseudonymizer` marker interface**: Sub-interface of `IPseudonymizer` that signals an implementation cannot reverse a token back to the original value (e.g. one-way HMAC hashes). Startup diagnostics use this signal to skip warnings about missing `ITokenStore` registrations, which are only meaningful for reversible pseudonymization.
 
+### Removed - SensitiveFlow.Diagnostics (breaking)
+
+- **`AddSensitiveFlow(this IServiceCollection, Action<SensitiveFlowOptions>?)`** removed in favour of the new builder-based overload. The two were ambiguous when both `SensitiveFlow.Audit.Extensions` and `SensitiveFlow.Diagnostics.Extensions` were imported (both `SensitiveFlowOptions` and `SensitiveFlowBuilder` exposed `UseProfile`). Migration is a one-character change:
+  ```csharp
+  // before
+  services.AddSensitiveFlow(options => options.UseProfile(SensitiveFlowProfile.Strict));
+  // after
+  services.AddSensitiveFlow(sf => sf.UseProfile(SensitiveFlowProfile.Strict));
+  ```
+  The builder exposes the same `SensitiveFlowOptions` via `sf.Options` for cases that need direct access to options-only members.
+
 ### Changed - Package dependencies
 
 - **`SensitiveFlow.Anonymization` and `SensitiveFlow.Diagnostics` now reference `SensitiveFlow.Audit`** to host their `SensitiveFlowBuilder` extensions. The runtime coupling is unchanged — both packages already inspected audit types via reflection — but consumers will see `SensitiveFlow.Audit` appear as a transitive dependency.

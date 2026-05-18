@@ -9,6 +9,7 @@ using SensitiveFlow.Audit.EFCore.Entities;
 using SensitiveFlow.Audit.EFCore.Extensions;
 using SensitiveFlow.Audit.EFCore.Maintenance;
 using SensitiveFlow.Audit.EFCore.Stores;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
@@ -507,5 +508,31 @@ public sealed class IAuditLogRetentionViaDITests : IAsyncLifetime
 
         provider.GetRequiredService<IAuditStore>().Should().BeOfType<EfCoreAuditStore<AuditDbContext>>();
         provider.GetRequiredService<IAuditLogRetention>().Should().BeOfType<AuditLogRetention<AuditDbContext>>();
+    }
+
+    [Fact]
+    public void UseEfCoreAuditStore_BuilderShortcut_RegistersStoreForExistingContextFactory()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContextFactory<AuditDbContext>(options => options.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
+
+        services.AddSensitiveFlow(sf => sf.UseEfCoreAuditStore<AuditDbContext>());
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IAuditStore>().Should().BeOfType<EfCoreAuditStore<AuditDbContext>>();
+        provider.GetRequiredService<IAuditLogRetention>().Should().BeOfType<AuditLogRetention<AuditDbContext>>();
+    }
+
+    [Fact]
+    public void UseEfCoreAuditStore_WithOptions_RegistersDedicatedAuditDbContextFactory()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlow(sf => sf.UseEfCoreAuditStore(opt =>
+            opt.UseInMemoryDatabase(Guid.NewGuid().ToString("N"))));
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetService<IDbContextFactory<AuditDbContext>>().Should().NotBeNull();
+        provider.GetRequiredService<IAuditStore>().Should().BeOfType<EfCoreAuditStore<AuditDbContext>>();
     }
 }
