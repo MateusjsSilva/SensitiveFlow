@@ -2,19 +2,19 @@
 
 ## Policy engine and profiles
 
-Use `SensitiveFlowOptions` when an application wants one central place to declare how categories should be handled. Applications that reference `SensitiveFlow.Diagnostics` can register the shared options with `AddSensitiveFlow(...)`.
+Use `SensitiveFlowOptions` when an application wants one central place to declare how categories should be handled. The shared options are registered through the `AddSensitiveFlow(...)` builder — access them via `sf.Options`:
 
 ```csharp
-builder.Services.AddSensitiveFlow(options =>
+builder.Services.AddSensitiveFlow(sf =>
 {
-    options.UseProfile(SensitiveFlowProfile.Balanced);
+    sf.UseProfile(SensitiveFlowProfile.Balanced);
 
-    options.Policies.ForCategory(DataCategory.Contact)
+    sf.Options.Policies.ForCategory(DataCategory.Contact)
         .MaskInLogs()
         .RedactInJson()
         .AuditOnChange();
 
-    options.Policies.ForSensitiveCategory(SensitiveDataCategory.Health)
+    sf.Options.Policies.ForSensitiveCategory(SensitiveDataCategory.Health)
         .OmitInJson()
         .RequireAudit();
 });

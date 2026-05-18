@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Json.Configuration;
 using SensitiveFlow.Json.Converters;
@@ -55,5 +56,15 @@ public static class JsonRedactionExtensions
         }
 
         return services;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddSensitiveFlowJsonRedaction"/>.</summary>
+    public static SensitiveFlowBuilder UseJsonRedaction(
+        this SensitiveFlowBuilder builder,
+        Action<JsonRedactionOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSensitiveFlowJsonRedaction(configure);
+        return builder;
     }
 }

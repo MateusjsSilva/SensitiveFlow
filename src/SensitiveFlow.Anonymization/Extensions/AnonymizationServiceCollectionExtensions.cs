@@ -88,12 +88,14 @@ public static class AnonymizationServiceCollectionExtensions
     }
 
     /// <summary>Builder shortcut for <see cref="AddHmacPseudonymizer"/>. Registers a
-    /// deterministic, non-reversible <see cref="HmacPseudonymizer"/>.</summary>
+    /// deterministic, non-reversible <see cref="HmacPseudonymizer"/> plus the rest of the
+    /// anonymization service surface (erasure, export, validator).</summary>
     public static SensitiveFlowBuilder UseHmacPseudonymizer(
         this SensitiveFlowBuilder builder,
         string secretKey)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSensitiveFlowAnonymization();
         builder.Services.AddHmacPseudonymizer(secretKey);
         return builder;
     }

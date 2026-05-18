@@ -92,14 +92,22 @@ using SensitiveFlow.Audit.Extensions;
 
 builder.Services.AddSensitiveFlow(sf =>
 {
-    sf.UseEfCoreAuditStore<MyDbContext>();
-    sf.UseHashChaining();                                 // SensitiveFlow.Audit
-    sf.UseHmacPseudonymizer(secret);                      // SensitiveFlow.Anonymization
-    sf.UseStartupValidation();                            // SensitiveFlow.Diagnostics
+    sf.UseEfCoreAuditStore<MyDbContext>()                 // SensitiveFlow.Audit.EFCore — store + interceptor
+      .UseHashChaining()                                  // SensitiveFlow.Audit — tamper-evident chain
+      .UseHmacPseudonymizer(secret)                       // SensitiveFlow.Anonymization
+      .UseJsonRedaction()                                 // SensitiveFlow.Json — API response redaction
+      .UseLoggingRedaction()                              // SensitiveFlow.Logging — log redaction
+      .UseAspNetCore(opt =>                               // SensitiveFlow.AspNetCore — HTTP audit context
+      {
+          opt.CorrelationId.GenerateIfMissing = true;
+      })
+      .UseStartupValidation();                            // SensitiveFlow.Diagnostics — fail-fast
 });
 ```
 
-Each `Use*` extension only appears when the corresponding package is referenced — install `SensitiveFlow.Audit.EFCore` and `UseEfCoreAuditStore` shows up; without it, only the in-package options surface. Existing `Add*` extensions remain available for advanced scenarios.
+Each `Use*` extension only appears when the corresponding package is referenced — install `SensitiveFlow.Audit.EFCore` and `UseEfCoreAuditStore` shows up; without it, only the in-package options surface. `Use*` methods also auto-register their respective core services (e.g. `UseEfCoreAuditStore` calls `AddSensitiveFlowEFCore` internally, `UseHmacPseudonymizer` calls `AddSensitiveFlowAnonymization`), so the builder is the only setup call needed for the common case.
+
+Existing `Add*` extensions remain available for advanced scenarios.
 
 If you need to store records elsewhere (e.g. MongoDB, Dapper), you can implement `IAuditStore` yourself:
 

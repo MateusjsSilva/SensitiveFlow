@@ -39,6 +39,16 @@ The sync override is provided for backwards compatibility in offline scenarios o
 
 ## Registration
 
+> **Recommended:** use the unified builder — `UseEfCoreAuditStore<TContext>()` auto-registers the interceptor (`AddSensitiveFlowEFCore`) plus the audit store in the right order:
+>
+> ```csharp
+> builder.Services.AddSensitiveFlow(sf => sf.UseEfCoreAuditStore<AppDbContext>());
+> ```
+>
+> See [audit.md](audit.md#unified-registration-recommended) for the full builder surface.
+
+If you prefer granular registrations:
+
 ```csharp
 // Register your durable IAuditStore, then the interceptor.
 builder.Services.AddEfCoreAuditStore<AppDbContext>();

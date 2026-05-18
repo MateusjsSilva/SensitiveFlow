@@ -127,6 +127,33 @@ The composition package is the recommended path for new adopters. The granular
 extension methods (e.g. `AddEfCoreAuditStore`, `AddSensitiveFlowEFCore`) continue
 to work and are documented in the package reference for teams that need them.
 
+### Lightweight builder (per-package, fluent)
+
+For applications that don't want the full `SensitiveFlow.AspNetCore.EFCore`
+composition layer but still prefer a single registration call, the
+`SensitiveFlow.Audit` package ships a fluent builder. Each package contributes
+its own `Use*` extension methods that show up in IntelliSense only when that
+package is referenced:
+
+```csharp
+using SensitiveFlow.Audit.Extensions;
+
+builder.Services.AddSensitiveFlow(sf =>
+{
+    sf.UseEfCoreAuditStore<AppDbContext>()
+      .UseHashChaining()
+      .UseHmacPseudonymizer(builder.Configuration["Audit:Secret"]!)
+      .UseJsonRedaction()
+      .UseLoggingRedaction()
+      .UseAspNetCore()
+      .UseStartupValidation();
+});
+```
+
+Use this when you want each package's setup in one place but don't want the
+heavier `SensitiveFlow.AspNetCore.EFCore` composition layer. See
+[audit.md](audit.md#unified-registration-recommended) for the full builder surface.
+
 ## Database schema
 
 SensitiveFlow does not create tables automatically. The app tables and the

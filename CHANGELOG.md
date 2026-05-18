@@ -14,11 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - SensitiveFlow.Audit.EFCore
 
-- **`UseEfCoreAuditStore<TContext>()` builder extension** for the user-owned-DbContext overload, plus `UseEfCoreAuditStore(optionsAction)` for the dedicated-`AuditDbContext` flavour.
+- **`UseEfCoreAuditStore<TContext>()` builder extension** for the user-owned-DbContext overload, plus `UseEfCoreAuditStore(optionsAction)` for the dedicated-`AuditDbContext` flavour. Both auto-register `SensitiveDataAuditInterceptor` via `AddSensitiveFlowEFCore()`, so the interceptor and store ship as a pair.
 
 ### Added - SensitiveFlow.Anonymization
 
-- **`UseHmacPseudonymizer(secret)` builder extension** mirroring `AddHmacPseudonymizer`.
+- **`UseHmacPseudonymizer(secret)` builder extension** mirroring `AddHmacPseudonymizer`. Auto-registers the rest of the anonymization service surface (erasure, export, validator) via `AddSensitiveFlowAnonymization()`.
+
+### Added - SensitiveFlow.Json
+
+- **`UseJsonRedaction(...)` builder extension** mirroring `AddSensitiveFlowJsonRedaction`.
+
+### Added - SensitiveFlow.Logging
+
+- **`UseLoggingRedaction(...)` builder extension** mirroring `AddSensitiveFlowLogging`.
+
+### Added - SensitiveFlow.AspNetCore
+
+- **`UseAspNetCore(opt => ...)` builder extension** mirroring `AddSensitiveFlowAspNetCore`. Wires `IHttpContextAccessor`, `HttpAuditContext` (scoped), and the pipeline diagnostics singleton.
 
 ### Added - SensitiveFlow.Diagnostics
 
@@ -42,7 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed - Package dependencies
 
-- **`SensitiveFlow.Anonymization` and `SensitiveFlow.Diagnostics` now reference `SensitiveFlow.Audit`** to host their `SensitiveFlowBuilder` extensions. The runtime coupling is unchanged — both packages already inspected audit types via reflection — but consumers will see `SensitiveFlow.Audit` appear as a transitive dependency.
+- **`SensitiveFlow.Anonymization`, `SensitiveFlow.Diagnostics`, `SensitiveFlow.Json`, `SensitiveFlow.Logging`, `SensitiveFlow.AspNetCore`, and `SensitiveFlow.Audit.EFCore` now reference `SensitiveFlow.Audit`** to host their `SensitiveFlowBuilder` extensions. Runtime coupling is unchanged — these packages already depended on audit types directly or via reflection — but consumers will see `SensitiveFlow.Audit` appear as a transitive dependency.
+- **`SensitiveFlow.Audit.EFCore` now references `SensitiveFlow.EFCore`** so the audit store and the interceptor register together via `UseEfCoreAuditStore`.
 
 ### Changed - SensitiveFlow.Anonymization
 

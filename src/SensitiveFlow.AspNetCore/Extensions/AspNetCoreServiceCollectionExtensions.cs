@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using SensitiveFlow.AspNetCore.Context;
 using SensitiveFlow.AspNetCore.Diagnostics;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Interfaces;
 
 namespace SensitiveFlow.AspNetCore.Extensions;
@@ -47,5 +48,15 @@ public static class AspNetCoreServiceCollectionExtensions
             ?.MarkAuditMiddlewareRegistered();
         app.UseMiddleware<SensitiveFlowAuditMiddleware>();
         return app;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddSensitiveFlowAspNetCore"/>.</summary>
+    public static SensitiveFlowBuilder UseAspNetCore(
+        this SensitiveFlowBuilder builder,
+        Action<SensitiveFlowAuditMiddlewareOptions>? configureMiddleware = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSensitiveFlowAspNetCore(configureMiddleware);
+        return builder;
     }
 }

@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <ProjectReference Include="..\SensitiveFlow.Core\SensitiveFlow.Core.csproj" />
     <ProjectReference Include="..\SensitiveFlow.Audit\SensitiveFlow.Audit.csproj" />
+    <ProjectReference Include="..\SensitiveFlow.EFCore\SensitiveFlow.EFCore.csproj" />
   </ItemGroup>
 
 </Project>

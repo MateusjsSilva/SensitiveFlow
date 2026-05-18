@@ -8,7 +8,6 @@ using Scalar.AspNetCore;
 using SensitiveFlow.Anonymization.Extensions;
 using SensitiveFlow.Anonymization.IncrementalExport;
 using SensitiveFlow.Anonymization.Streaming;
-using SensitiveFlow.AspNetCore.Context;
 using SensitiveFlow.AspNetCore.Extensions;
 using SensitiveFlow.Audit.EFCore.Alerts;
 using SensitiveFlow.Audit.EFCore.Compression;
@@ -30,18 +29,24 @@ var builder = WebApplication.CreateBuilder(args);
 // ===== SensitiveFlow Configuration =====
 //
 // Unified entry point — IntelliSense surfaces only what referenced packages expose.
-// Equivalent to chaining AddSensitiveFlowCore / AddSensitiveFlowEFCore / AddEfCoreAuditStore
-// / AddAuditHashChaining / AddHmacPseudonymizer / AddSensitiveFlowValidation in the right order.
-builder.Services.AddSensitiveFlowCore();
-builder.Services.AddSensitiveFlowEFCore();
-builder.Services.AddSensitiveFlowAnonymization();
+// One call replaces what used to be ~10 separate Add* registrations.
 builder.Services.AddSensitiveFlow(sf =>
 {
-    sf.UseEfCoreAuditStore<ECommerceDbContext>();   // durable store on the user's DbContext
-    sf.UseHashChaining();                            // SHA-256-linked, tamper-evident chain
-    sf.UseHmacPseudonymizer("ecommerce-sample-secret-key-32-byte-min!!");
-    sf.UseStartupValidation();                       // fail-fast on misconfigurations
+    sf.UseEfCoreAuditStore<ECommerceDbContext>()       // durable store + interceptor wiring
+      .UseHashChaining()                                // SHA-256-linked, tamper-evident chain
+      .UseHmacPseudonymizer("ecommerce-sample-secret-key-32-byte-min!!")
+      .UseJsonRedaction()                               // [PersonalData] redacted in API responses
+      .UseLoggingRedaction()                            // [PersonalData] redacted in logs
+      .UseAspNetCore(opt =>                             // HTTP audit context (actor, IP token, correlation)
+      {
+          opt.TrackSessionId = false;
+          opt.CorrelationId.GenerateIfMissing = true;
+      })
+      .UseStartupValidation();                          // fail-fast on misconfigurations
 });
+
+// Advanced opt-in features (snapshots, encryption, compression, alerts, streaming export)
+// remain as plain singleton registrations until they get their own builder shortcuts.
 builder.Services.AddSingleton(new IncrementalExportOptions { Enabled = true });
 builder.Services.AddSingleton(new StreamingExportOptions
 {
@@ -50,8 +55,6 @@ builder.Services.AddSingleton(new StreamingExportOptions
     MaxMemoryMb = 200,
     Format = ExportFormat.Json
 });
-
-// Audit snapshot & encryption for data protection
 builder.Services.AddSingleton(new SnapshotOptions
 {
     Enabled = true,
@@ -59,15 +62,12 @@ builder.Services.AddSingleton(new SnapshotOptions
     SnapshotIntervalTime = TimeSpan.FromHours(24),
     ComputeContentHash = true
 });
-
 builder.Services.AddSingleton(new EncryptionOptions
 {
     Enabled = true,
     Algorithm = "AES-256-GCM",
     KeyProvider = "Local"
 });
-
-// Compression for archived data
 builder.Services.AddSingleton(new CompressionOptions
 {
     Enabled = true,
@@ -75,9 +75,7 @@ builder.Services.AddSingleton(new CompressionOptions
     CompressAfterDays = 30,
     BatchSize = 50000
 });
-
-// Real-time alerting
-var alertPolicies = new List<RealTimeAlertPolicy>
+builder.Services.AddSingleton(new List<RealTimeAlertPolicy>
 {
     new()
     {
@@ -97,16 +95,7 @@ var alertPolicies = new List<RealTimeAlertPolicy>
         Severity = AlertSeverity.Warning,
         NotificationChannels = new List<string> { "Email" }
     }
-};
-builder.Services.AddSingleton(alertPolicies);
-
-// ===== Data Protection =====
-
-// JSON redaction (use default options; DefaultMode = Mask)
-builder.Services.AddSensitiveFlowJsonRedaction();
-
-// Logging redaction with default options
-builder.Services.AddSensitiveFlowLogging();
+});
 
 // ===== Database =====
 
@@ -136,13 +125,7 @@ builder.Services.AddDbContext<ECommerceDbContext>((sp, options) =>
 
 // ===== AspNetCore Integration =====
 
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<HttpAuditContext>();
-builder.Services.AddSensitiveFlowAspNetCore(options =>
-{
-    options.TrackSessionId = false;
-    options.CorrelationId.GenerateIfMissing = true;
-});
+// HttpAuditContext / IHttpContextAccessor are wired by UseAspNetCore() above.
 
 // ===== Services =====
 

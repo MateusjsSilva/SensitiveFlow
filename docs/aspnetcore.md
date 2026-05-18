@@ -14,6 +14,18 @@ The pseudonymized token is then read by `HttpAuditContext` and attached to every
 
 ## Registration
 
+> **Recommended:** use the unified builder — `UseAspNetCore()` registers the same services and also wires the rest of the SensitiveFlow stack in the right order:
+>
+> ```csharp
+> builder.Services.AddSensitiveFlow(sf =>
+> {
+>     sf.UseAspNetCore(opt => opt.CorrelationId.GenerateIfMissing = true);
+>     // ... other Use* calls (UseEfCoreAuditStore, UseHashChaining, etc.)
+> });
+> ```
+
+If you prefer granular registration:
+
 ```csharp
 builder.Services.AddSensitiveFlowAspNetCore();
 ```

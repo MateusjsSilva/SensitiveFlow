@@ -29,6 +29,7 @@ public sealed class SensitiveFlowBuilder
         Services = services ?? throw new ArgumentNullException(nameof(services));
         Options = new SensitiveFlowOptions();
         Services.AddSingleton(Options);
+        Services.AddSensitiveFlowCore();
     }
 
     /// <summary>The underlying service collection. Use for advanced scenarios or to call

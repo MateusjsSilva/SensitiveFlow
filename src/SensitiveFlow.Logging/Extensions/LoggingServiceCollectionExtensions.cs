@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Profiles;
 using SensitiveFlow.Logging.Configuration;
 using SensitiveFlow.Logging.Loggers;
@@ -69,6 +70,16 @@ public static class LoggingServiceCollectionExtensions
                 sp.GetRequiredService<ISensitiveValueRedactor>(),
                 sp.GetRequiredService<SensitiveLoggingOptions>()));
 
+        return builder;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddSensitiveFlowLogging(IServiceCollection, Action{SensitiveLoggingOptions})"/>.</summary>
+    public static SensitiveFlowBuilder UseLoggingRedaction(
+        this SensitiveFlowBuilder builder,
+        Action<SensitiveLoggingOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSensitiveFlowLogging(configure);
         return builder;
     }
 }

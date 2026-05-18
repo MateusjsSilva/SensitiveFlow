@@ -5,6 +5,7 @@ using SensitiveFlow.Audit.EFCore.Maintenance;
 using SensitiveFlow.Audit.EFCore.Stores;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Interfaces;
+using SensitiveFlow.EFCore.Extensions;
 
 namespace SensitiveFlow.Audit.EFCore.Extensions;
 
@@ -63,11 +64,15 @@ public static class AuditEFCoreServiceCollectionExtensions
     /// <summary>
     /// Builder shortcut for <see cref="AddEfCoreAuditStore{TContext}"/>. Use when the
     /// application's <typeparamref name="TContext"/> already maps <c>AuditRecordEntity</c>.
+    /// Also registers <c>SensitiveDataAuditInterceptor</c> via
+    /// <see cref="EFCoreServiceCollectionExtensions.AddSensitiveFlowEFCore"/> so the
+    /// interceptor and store come as a pair.
     /// </summary>
     public static SensitiveFlowBuilder UseEfCoreAuditStore<TContext>(this SensitiveFlowBuilder builder)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSensitiveFlowEFCore();
         builder.Services.AddEfCoreAuditStore<TContext>();
         return builder;
     }
@@ -75,6 +80,8 @@ public static class AuditEFCoreServiceCollectionExtensions
     /// <summary>
     /// Builder shortcut for <see cref="AddEfCoreAuditStore(IServiceCollection, Action{DbContextOptionsBuilder})"/>.
     /// Use when audit records should live in their own <c>AuditDbContext</c>.
+    /// Also registers <c>SensitiveDataAuditInterceptor</c> via
+    /// <see cref="EFCoreServiceCollectionExtensions.AddSensitiveFlowEFCore"/>.
     /// </summary>
     public static SensitiveFlowBuilder UseEfCoreAuditStore(
         this SensitiveFlowBuilder builder,
@@ -82,6 +89,7 @@ public static class AuditEFCoreServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(optionsAction);
+        builder.Services.AddSensitiveFlowEFCore();
         builder.Services.AddEfCoreAuditStore(optionsAction);
         return builder;
     }
