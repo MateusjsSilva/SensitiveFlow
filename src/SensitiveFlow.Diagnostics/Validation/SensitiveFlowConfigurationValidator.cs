@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using SensitiveFlow.Core.Attributes;
 using SensitiveFlow.Core.Discovery;
+using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Policies;
 using SensitiveFlow.Core.Profiles;
@@ -58,6 +60,7 @@ public sealed class SensitiveFlowConfigurationValidator
         AddRetentionDiagnostics(provider, diagnostics);
         AddAspNetCoreDiagnostics(provider, diagnostics);
         AddOutboxDiagnostics(provider, diagnostics);
+        AddPseudonymizerDiagnostics(provider, diagnostics);
 
         var sensitiveFlowOptions = provider.GetService<SensitiveFlowOptions>();
         if (sensitiveFlowOptions is not null)
@@ -149,6 +152,107 @@ public sealed class SensitiveFlowConfigurationValidator
             diagnostics.Add(Warning("SF-CONFIG-012", "SensitiveFlow audit middleware observed an already-authenticated user before it ran; it may be registered after authentication."));
         }
     }
+
+    private static void AddPseudonymizerDiagnostics(
+        IServiceProvider provider,
+        ICollection<SensitiveFlowConfigurationDiagnostic> diagnostics)
+    {
+        if (provider.GetService<IPseudonymizer>() is not null)
+        {
+            return;
+        }
+
+        // Walk every loaded assembly's types looking for any property whose [Redaction]
+        // attribute requests Pseudonymize for *any* context. If we find one, the audit
+        // runtime will silently fall back to a placeholder marker — issue an error so
+        // the misconfiguration is surfaced at startup, not buried in a row of audit data.
+        SensitiveFieldReference? offender = null;
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (assembly.IsDynamic)
+            {
+                continue;
+            }
+
+            Type[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (System.Reflection.ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t is not null).Cast<Type>().ToArray();
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var type in types)
+            {
+                System.Reflection.PropertyInfo[] properties;
+                try
+                {
+                    properties = type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var property in properties)
+                {
+                    var redaction = property.GetCustomAttributes(typeof(RedactionAttribute), inherit: true)
+                        .OfType<RedactionAttribute>()
+                        .FirstOrDefault();
+                    if (redaction is null)
+                    {
+                        continue;
+                    }
+
+                    if (UsesPseudonymize(redaction))
+                    {
+                        offender = new SensitiveFieldReference(type.FullName ?? type.Name, property.Name);
+                        break;
+                    }
+                }
+
+                if (offender is not null)
+                {
+                    break;
+                }
+            }
+
+            if (offender is not null)
+            {
+                break;
+            }
+        }
+
+        if (offender is not null)
+        {
+            // Warning (not Error) to mirror retention's SF-CONFIG-010 pattern: a missing
+            // IPseudonymizer doesn't break startup, it just downgrades pseudonymized outputs
+            // to the [PSEUDONYMIZER_UNAVAILABLE] marker at runtime. Apps that want stricter
+            // behaviour can promote the report's diagnostics to throws themselves.
+            diagnostics.Add(Warning(
+                "SF-CONFIG-015",
+                $"Property '{offender.Value.Type}.{offender.Value.Property}' declares [Redaction(... = OutputRedactionAction.Pseudonymize)], " +
+                "but no IPseudonymizer is registered. Register one via AddHmacPseudonymizer(secret) (non-reversible) or AddTokenPseudonymizer() " +
+                "with an ITokenStore (reversible). Without it, audit/log/export outputs will fall back to [PSEUDONYMIZER_UNAVAILABLE]."));
+        }
+    }
+
+    private static bool UsesPseudonymize(RedactionAttribute redaction)
+        => redaction.ApiResponse == OutputRedactionAction.Pseudonymize
+        || redaction.Logs == OutputRedactionAction.Pseudonymize
+        || redaction.Audit == OutputRedactionAction.Pseudonymize
+        || redaction.Export == OutputRedactionAction.Pseudonymize
+        || redaction.AdminView == OutputRedactionAction.Pseudonymize
+        || redaction.SupportView == OutputRedactionAction.Pseudonymize
+        || redaction.CustomerView == OutputRedactionAction.Pseudonymize;
+
+    private readonly record struct SensitiveFieldReference(string Type, string Property);
 
     private static void AddOutboxDiagnostics(
         IServiceProvider provider,

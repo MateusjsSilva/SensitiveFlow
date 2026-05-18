@@ -18,6 +18,8 @@ using SensitiveFlow.Audit.EFCore.Extensions;
 using SensitiveFlow.Audit.EFCore.Snapshots;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
+using SensitiveFlow.Diagnostics.Extensions;
+using SensitiveFlow.Diagnostics.Validation;
 using SensitiveFlow.EFCore.Extensions;
 using SensitiveFlow.EFCore.Interceptors;
 using SensitiveFlow.Json.Extensions;
@@ -34,6 +36,15 @@ var builder = WebApplication.CreateBuilder(args);
 // Core services
 builder.Services.AddSensitiveFlowCore();
 builder.Services.AddSensitiveFlowEFCore();
+
+// Startup configuration validator: fails fast on missing required services
+// (e.g. [Redaction(... = Pseudonymize)] declared but no IPseudonymizer registered),
+// surfaces warnings via the report so they are visible in startup logs.
+builder.Services.AddSensitiveFlowValidation(opt =>
+{
+    opt.RequireAuditStore = true;
+    opt.FailOnError = true;
+});
 
 // Audit with EFCore persistence
 builder.Services.AddEfCoreAuditStore<ECommerceDbContext>();
@@ -206,6 +217,15 @@ builder.Logging.AddDebug();
 // ===== Build App =====
 
 var app = builder.Build();
+
+// Validate SensitiveFlow wiring before opening Kestrel. Throws on Error-severity
+// diagnostics (FailOnError = true above); Warnings are written to the startup log
+// so misconfigurations surface as soon as the process boots.
+var validationReport = app.Services.ValidateSensitiveFlow();
+foreach (var warning in validationReport.Diagnostics.Where(d => d.Severity == SensitiveFlowDiagnosticSeverity.Warning))
+{
+    app.Logger.LogWarning("[{Code}] {Message}", warning.Code, warning.Message);
+}
 
 Console.WriteLine(">>> APP BUILT, ABOUT TO MIGRATE");
 

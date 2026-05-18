@@ -301,6 +301,34 @@ public sealed class SensitiveFlowValidationTests
         options.Profile.Should().Be(SensitiveFlowProfile.Strict);
     }
 
+    [Fact]
+    public void ValidateSensitiveFlow_WhenPseudonymizeAnnotatedAndPseudonymizerMissing_ReportsWarning()
+    {
+        // The PseudonymizeAnnotatedShape type lives at the bottom of this file and carries
+        // [Redaction(Audit = Pseudonymize)]. The validator must surface SF-CONFIG-015 so the
+        // dev finds out at startup instead of silently emitting [PSEUDONYMIZER_UNAVAILABLE]
+        // markers into audit details at runtime.
+        var services = new ServiceCollection();
+        services.AddSensitiveFlowValidation(o => o.FailOnError = false);
+
+        var report = services.BuildServiceProvider().ValidateSensitiveFlow();
+
+        report.Diagnostics.Should().Contain(d =>
+            d.Code == "SF-CONFIG-015" && d.Severity == SensitiveFlowDiagnosticSeverity.Warning);
+    }
+
+    [Fact]
+    public void ValidateSensitiveFlow_WhenPseudonymizerRegistered_DoesNotReportSF015()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IPseudonymizer, FakePseudonymizer>();
+        services.AddSensitiveFlowValidation(o => o.FailOnError = false);
+
+        var report = services.BuildServiceProvider().ValidateSensitiveFlow();
+
+        report.Diagnostics.Should().NotContain(d => d.Code == "SF-CONFIG-015");
+    }
+
     private sealed class HealthyAuditStore : IAuditStore
     {
         public Task AppendAsync(AuditRecord record, CancellationToken cancellationToken = default)
@@ -346,6 +374,16 @@ public sealed class SensitiveFlowValidationTests
     private sealed class RetentionAnnotatedShape
     {
         [RetentionData(Years = 1)]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    // Sentinel type used by the SF-CONFIG-015 tests. Once this assembly loads, the
+    // pseudonymizer-diagnostic will always discover this property — tests must either
+    // register an IPseudonymizer or accept the diagnostic in the report.
+    private sealed class PseudonymizeAnnotatedShape
+    {
+        [PersonalData]
+        [Redaction(Audit = OutputRedactionAction.Pseudonymize)]
         public string Email { get; set; } = string.Empty;
     }
 
