@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using SensitiveFlow.Core.Integrity;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
 
@@ -58,6 +59,39 @@ public class AuditController : ControllerBase
     }
 
     /// <summary>
+    /// Verifies the SHA-256 hash chain over the audit records.
+    /// Returns whether the chain is intact and, if not, the index of the first broken link.
+    /// </summary>
+    /// <param name="take">Maximum records to check (default 500, max 5000).</param>
+    /// <remarks>
+    /// Walks the audit log in chronological order and recomputes each record's hash plus
+    /// the link to the previous record. Detects deletions, modifications, and reorderings.
+    /// Records produced before <c>AddAuditHashChaining()</c> was enabled will be skipped
+    /// (their hashes are null, which the helper treats as "cannot verify").
+    /// </remarks>
+    [HttpGet("verify-chain")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ChainVerificationResult>> VerifyChain([FromQuery] int take = 500)
+    {
+        take = Math.Min(Math.Max(take, 1), 5000);
+
+        var query = new AuditQuery()
+            .WithPagination(0, take)
+            .OrderByProperty(nameof(AuditRecord.Timestamp), descending: false);
+
+        var records = await _audit.QueryAsync(query, HttpContext.RequestAborted);
+        var (isValid, brokenAt) = AuditRecordIntegrityHelper.VerifyAuditChain(records);
+
+        return Ok(new ChainVerificationResult
+        {
+            RecordsChecked = records.Count,
+            IsValid = isValid,
+            BrokenAtIndex = brokenAt,
+            BrokenRecordId = brokenAt >= 0 && brokenAt < records.Count ? records[brokenAt].Id : null,
+        });
+    }
+
+    /// <summary>
     /// Lists every audit row tied to a single data subject (customer id).
     /// Use this for GDPR/LGPD "right of access" responses.
     /// </summary>
@@ -76,4 +110,20 @@ public class AuditController : ControllerBase
             dataSubjectId, from: null, to: null, skip, take, HttpContext.RequestAborted);
         return Ok(records);
     }
+}
+
+/// <summary>Result of <c>GET /api/audit/verify-chain</c>.</summary>
+public sealed class ChainVerificationResult
+{
+    /// <summary>Number of records included in the verification.</summary>
+    public int RecordsChecked { get; init; }
+
+    /// <summary>True if every record's hash and link to the previous record is intact.</summary>
+    public bool IsValid { get; init; }
+
+    /// <summary>Index of the first record where verification failed, or -1 if the chain is intact.</summary>
+    public int BrokenAtIndex { get; init; }
+
+    /// <summary>Id of the broken record (null when the chain is intact).</summary>
+    public Guid? BrokenRecordId { get; init; }
 }

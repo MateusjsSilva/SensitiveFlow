@@ -39,6 +39,12 @@ public sealed class AuditRecordEntity
     /// <summary>Free-form details.</summary>
     public string? Details { get; set; }
 
+    /// <summary>SHA-256 hash of the previous record in the chain (for tamper detection).</summary>
+    public string? PreviousRecordHash { get; set; }
+
+    /// <summary>SHA-256 hash of this record's immutable fields (for tamper detection).</summary>
+    public string? CurrentRecordHash { get; set; }
+
     /// <summary>Maps to a domain <see cref="AuditRecord"/>.</summary>
     public AuditRecord ToRecord() => new()
     {
@@ -51,6 +57,8 @@ public sealed class AuditRecordEntity
         ActorId = ActorId,
         IpAddressToken = IpAddressToken,
         Details = Details,
+        PreviousRecordHash = PreviousRecordHash,
+        CurrentRecordHash = CurrentRecordHash,
     };
 
     /// <summary>Builds an entity from a domain <see cref="AuditRecord"/>.</summary>
@@ -65,5 +73,7 @@ public sealed class AuditRecordEntity
         ActorId = record.ActorId,
         IpAddressToken = record.IpAddressToken,
         Details = record.Details,
+        PreviousRecordHash = record.PreviousRecordHash,
+        CurrentRecordHash = record.CurrentRecordHash,
     };
 }

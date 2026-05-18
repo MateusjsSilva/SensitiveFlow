@@ -104,10 +104,12 @@ public class CustomersController : ControllerBase
             Email = request.Email,
             Phone = request.Phone,
             Address = request.Address,
+            CreditCard = request.CreditCard,
             Profile = new CustomerProfile
             {
-                PreferredLanguage = request.PreferredLanguage ?? "en-US",
-                OptInMarketing = request.OptInMarketing
+                DateOfBirth = request.Profile?.DateOfBirth,
+                PreferredLanguage = request.Profile?.PreferredLanguage ?? request.PreferredLanguage ?? "en-US",
+                OptInMarketing = request.Profile?.OptInMarketing ?? request.OptInMarketing
             }
         };
 
@@ -200,10 +202,29 @@ public class CreateCustomerRequest
     /// <summary>Gets or sets the customer's address.</summary>
     public string? Address { get; set; }
 
+    /// <summary>Gets or sets the customer's credit card number.</summary>
+    public string? CreditCard { get; set; }
+
+    /// <summary>Gets or sets the customer's profile.</summary>
+    public CustomerProfileRequest? Profile { get; set; }
+
+    /// <summary>Gets or sets the preferred language (legacy flat field).</summary>
+    public string? PreferredLanguage { get; set; }
+
+    /// <summary>Gets or sets marketing opt-in (legacy flat field).</summary>
+    public bool OptInMarketing { get; set; }
+}
+
+/// <summary>Profile section of the create customer request.</summary>
+public class CustomerProfileRequest
+{
+    /// <summary>Gets or sets the date of birth.</summary>
+    public DateTime? DateOfBirth { get; set; }
+
     /// <summary>Gets or sets the preferred language.</summary>
     public string? PreferredLanguage { get; set; }
 
-    /// <summary>Gets or sets marketing opt-in.</summary>
+    /// <summary>Gets or sets marketing opt-in preference.</summary>
     public bool OptInMarketing { get; set; }
 }
 

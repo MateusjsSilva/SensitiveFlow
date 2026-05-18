@@ -185,6 +185,55 @@ public static class AuditServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Wraps the registered <see cref="IAuditStore"/> with <see cref="HashChainingAuditStore"/>
+    /// so every appended record carries a SHA-256 hash chained to the previous record. Enables
+    /// tamper-evident audit trails verifiable via <see cref="SensitiveFlow.Core.Integrity.AuditRecordIntegrityHelper"/>.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <remarks>
+    /// <para>
+    /// Call this <b>after</b> <see cref="AddAuditStore{TStore}"/> (or any other registration of
+    /// <see cref="IAuditStore"/>). The original registration is replaced — only the
+    /// hash-chaining decorator is resolved as <see cref="IAuditStore"/>.
+    /// </para>
+    /// <para>
+    /// The chain head is lazy-loaded from the inner store on first append, so the chain
+    /// survives process restarts. Appends are serialized through a semaphore because the
+    /// chain is inherently sequential. For high-throughput scenarios, consider sharding by
+    /// <c>DataSubjectId</c> across multiple stores.
+    /// </para>
+    /// </remarks>
+    public static IServiceCollection AddAuditHashChaining(this IServiceCollection services)
+    {
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(IAuditStore))
+            ?? throw new InvalidOperationException(
+                $"No {nameof(IAuditStore)} registration was found. Call AddAuditStore<T>() before AddAuditHashChaining().");
+
+        services.Remove(existing);
+
+        if (existing.ImplementationType is not null)
+        {
+            services.Add(new ServiceDescriptor(existing.ImplementationType, existing.ImplementationType, existing.Lifetime));
+            services.Add(new ServiceDescriptor(typeof(IAuditStore),
+                sp => new HashChainingAuditStore((IAuditStore)sp.GetRequiredService(existing.ImplementationType)),
+                existing.Lifetime));
+        }
+        else if (existing.ImplementationFactory is not null)
+        {
+            var factory = existing.ImplementationFactory;
+            services.Add(new ServiceDescriptor(typeof(IAuditStore),
+                sp => new HashChainingAuditStore((IAuditStore)factory(sp)),
+                existing.Lifetime));
+        }
+        else if (existing.ImplementationInstance is IAuditStore instance)
+        {
+            services.AddSingleton<IAuditStore>(new HashChainingAuditStore(instance));
+        }
+
+        return services;
+    }
+
+    /// <summary>
     /// Registers an in-memory audit outbox and wraps the registered
     /// <see cref="IAuditStore"/> with <see cref="OutboxAuditStore"/>.
     /// </summary>

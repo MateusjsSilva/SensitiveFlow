@@ -38,6 +38,10 @@ builder.Services.AddSensitiveFlowEFCore();
 // Audit with EFCore persistence
 builder.Services.AddEfCoreAuditStore<ECommerceDbContext>();
 
+// Tamper-evident audit chain: SHA-256 links every record to the previous one.
+// Use AuditRecordIntegrityHelper.VerifyAuditChain(...) to detect deletions/modifications.
+builder.Services.AddAuditHashChaining();
+
 // Anonymization features for GDPR compliance
 builder.Services.AddSensitiveFlowAnonymization();
 

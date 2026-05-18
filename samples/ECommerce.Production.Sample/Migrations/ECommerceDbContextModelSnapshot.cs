@@ -158,6 +158,9 @@ namespace ECommerce.Production.Sample.Migrations
                     b.Property<string>("ActorId")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("CurrentRecordHash")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("DataSubjectId")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -178,6 +181,9 @@ namespace ECommerce.Production.Sample.Migrations
 
                     b.Property<int>("Operation")
                         .HasColumnType("int");
+
+                    b.Property<string>("PreviousRecordHash")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("RecordId")
                         .IsRequired()

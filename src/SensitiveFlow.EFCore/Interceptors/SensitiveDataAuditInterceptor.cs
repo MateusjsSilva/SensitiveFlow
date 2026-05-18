@@ -213,6 +213,9 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
     }
 
+    private const string NullValueMarker = "[NULL]";
+    private const string PseudonymizerUnavailableMarker = "[PSEUDONYMIZER_UNAVAILABLE]";
+
     private static string? BuildAuditDetails(object entity, System.Reflection.PropertyInfo property, OutputRedactionAction action, IPseudonymizer? pseudonymizer)
     {
         if (action == OutputRedactionAction.None)
@@ -221,11 +224,21 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
 
         var value = property.CanRead ? property.GetValue(entity) : null;
+        var text = value?.ToString();
+
+        // Distinguish "value was null/empty" from "redaction produced an empty/missing result".
+        // Without this, a null DB column and a misconfigured pseudonymizer both showed [REDACTED],
+        // which makes diagnosing wiring problems painful.
+        if (string.IsNullOrEmpty(text))
+        {
+            return $"Audit redaction action: {action}; value: {NullValueMarker}.";
+        }
+
         var protectedValue = action switch
         {
             OutputRedactionAction.Redact => SensitiveFlowDefaults.RedactedPlaceholder,
-            OutputRedactionAction.Mask => MaskValue(value, property.Name),
-            OutputRedactionAction.Pseudonymize => PseudonymizeValue(value, pseudonymizer),
+            OutputRedactionAction.Mask => MaskValue(text, property.Name),
+            OutputRedactionAction.Pseudonymize => PseudonymizeValue(text, pseudonymizer),
             _ => null,
         };
 
@@ -234,33 +247,19 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
             : $"Audit redaction action: {action}; value: {protectedValue}.";
     }
 
-    private static string PseudonymizeValue(object? value, IPseudonymizer? pseudonymizer)
+    private static string PseudonymizeValue(string text, IPseudonymizer? pseudonymizer)
     {
-        var text = value?.ToString();
-        if (string.IsNullOrEmpty(text) || pseudonymizer is null)
+        if (pseudonymizer is null)
         {
-            return SensitiveFlowDefaults.RedactedPlaceholder;
+            // Surfaces a config problem (no IPseudonymizer registered) instead of masquerading as a redacted value.
+            return PseudonymizerUnavailableMarker;
         }
 
         return pseudonymizer.Pseudonymize(text);
     }
 
-    private static OutputRedactionAction ResolveAuditAction(System.Reflection.PropertyInfo property)
+    private static string MaskValue(string text, string propertyName)
     {
-        var contextual = property.GetCustomAttributes(typeof(RedactionAttribute), inherit: true)
-            .OfType<RedactionAttribute>()
-            .FirstOrDefault();
-        return contextual?.ForContext(RedactionContext.Audit) ?? OutputRedactionAction.None;
-    }
-
-    private static string MaskValue(object? value, string propertyName)
-    {
-        var text = value?.ToString();
-        if (string.IsNullOrEmpty(text))
-        {
-            return string.Empty;
-        }
-
         if (propertyName.Contains("Email", StringComparison.OrdinalIgnoreCase))
         {
             var at = text.IndexOf('@', StringComparison.Ordinal);
@@ -270,6 +269,14 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
 
         return GenericMask(text);
+    }
+
+    private static OutputRedactionAction ResolveAuditAction(System.Reflection.PropertyInfo property)
+    {
+        var contextual = property.GetCustomAttributes(typeof(RedactionAttribute), inherit: true)
+            .OfType<RedactionAttribute>()
+            .FirstOrDefault();
+        return contextual?.ForContext(RedactionContext.Audit) ?? OutputRedactionAction.None;
     }
 
     private static string GenericMask(string text)
