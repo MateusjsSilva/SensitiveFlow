@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - SensitiveFlow.Audit
 
+- **Tamper-evident hash chain** (`HashChainingAuditStore` + `AddAuditHashChaining`): Decorator that auto-fills `AuditRecord.PreviousRecordHash` and `CurrentRecordHash` on every append, producing a SHA-256-linked chain verifiable via `AuditRecordIntegrityHelper.VerifyAuditChain(...)`. Detects deleted, modified, and reordered records. Appends are serialized through a semaphore (chain is inherently sequential), and the last hash is lazy-loaded from the inner store on first use so the chain survives process restarts.
 - **Audit streaming for large datasets** (`QueryStreamAsync`): Memory-efficient async enumerable for querying large audit trails without materialization. Supports filtering by entity, operation, actor, data subject, and time range. Essential for exporting 100K+ records or real-time audit monitoring.
 - **Anonymization workflow** (`IAnonymizationWorkflow`): Abstraction for handling subject deletion requests. Includes durable anonymization tokens, query-based bulk anonymization, and idempotency checks. Enables GDPR-compliant data subject rights implementation.
 - **Multi-format audit export** (`IAuditExporter`): Export audit records as CSV or JSON with optional integrity hashing. Supports streaming exports for large datasets and flexibility in output format selection.
@@ -132,6 +133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - SensitiveFlow.Audit.EFCore
 
+- **Hash chain columns persisted** (`AuditRecordEntity.PreviousRecordHash`, `AuditRecordEntity.CurrentRecordHash`): Two nullable `string` columns added to the EF Core persistence shape and mapped in `AuditRecordEntityTypeConfiguration`. Empty when the hash-chaining decorator (`AddAuditHashChaining`) is not in use; populated automatically when it is. Backward-compatible — existing schemas need a single `AddColumn` migration.
 - **Immutable snapshots** (`ImmutableSnapshot`, `SnapshotOptions`): Append-only audit state snapshots with SHA256 content integrity verification. Compression support, version tracking, and on-read verification.
 - **Encryption at rest** (`EncryptedAuditRecord`, `EncryptionOptions`): Transparent field-level encryption for sensitive audit data. Multiple algorithms (AES-256-GCM, AES-256-CBC, ChaCha20-Poly1305), key management integration (Local, Azure KeyVault, AWS KMS), automatic key rotation.
 - **Query builder** (`AuditQueryBuilder`, `AuditQueryBuilderResult`): Fluent API for constructing complex audit queries. Multi-criteria filtering (subject, date range, entity, operation, actor), pagination, flexible sorting.
@@ -156,6 +158,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Audit `details` field disambiguates fallback reasons** (`SensitiveDataAuditInterceptor`): When a `[Redaction(Audit = ...)]` is configured but the action can't produce a real value, the `AuditRecord.Details` string now uses three distinct markers so misconfiguration is diagnosable at a glance:
+  - `[NULL]` — the source property value itself was null/empty (column nullable, request field omitted, etc.).
+  - `[REDACTED]` — the configured action was `Redact` and ran successfully (intentional hide).
+  - `[PSEUDONYMIZER_UNAVAILABLE]` — the configured action was `Pseudonymize` but no `IPseudonymizer` is registered in the application service provider (wiring issue).
+  - **Reason**: Previously all three cases collapsed to `[REDACTED]`, making it impossible to tell apart "data was missing" from "DI not wired" from "intentional redaction."
 - **SF0003 severity elevated to Error**: Entity with sensitive data now **must** declare `DataSubjectId` or `[CompositeDataSubjectId]` at compile-time. Previously a Warning, now a compilation blocker to prevent audit trail gaps.
 - `TokenPseudonymizer.Pseudonymize()` and `TokenPseudonymizer.Reverse()` marked as `[Obsolete]` with detailed migration guidance to async alternatives (`PseudonymizeAsync`, `ReverseAsync`).
   - **Reason**: Sync-over-async pattern using `GetAwaiter().GetResult()` causes deadlocks in ASP.NET Core under high concurrency.

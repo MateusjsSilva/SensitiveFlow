@@ -153,7 +153,17 @@ public string Email { get; set; } = string.Empty;
 public string InternalNote { get; set; } = string.Empty;
 ```
 
-`Audit = Omit` suppresses the per-field audit record. `Redact`, `Mask`, and `Pseudonymize` write a protected value into `AuditRecord.Details`; pseudonymization uses the registered `IPseudonymizer` when one is available and falls back to the default redaction marker otherwise.
+`Audit = Omit` suppresses the per-field audit record. `Redact`, `Mask`, and `Pseudonymize` write a protected value into `AuditRecord.Details`.
+
+When the action can't produce a real value, `Details` carries one of three distinct markers so you can tell apart data issues from configuration issues at a glance:
+
+| Marker | Meaning | Typical cause |
+|---|---|---|
+| `[NULL]` | The source property value itself was null/empty. | Nullable column with no value, request DTO missing the field, owned type not initialized. |
+| `[REDACTED]` | Action ran successfully and the value was intentionally hidden. | `OutputRedactionAction.Redact` configured for the field. |
+| `[PSEUDONYMIZER_UNAVAILABLE]` | Action was `Pseudonymize` but no `IPseudonymizer` is registered. | Missing `AddHmacPseudonymizer(...)` / `AddTokenPseudonymizer(...)` in DI. |
+
+So a record showing `"Audit redaction action: Pseudonymize; value: [PSEUDONYMIZER_UNAVAILABLE]"` tells you the wiring is wrong, while `"... value: [NULL]"` tells you the property was empty at SaveChanges time.
 
 ## Audit outbox
 
@@ -245,6 +255,17 @@ builder.Services.AddAuditStoreRetry(options =>
 ```
 
 The decorator only retries appends — `QueryAsync` is left alone. `ArgumentException` and `OperationCanceledException` are treated as terminal (input or cancellation, not transient) and never retried.
+
+## Hash-chained audit trail
+
+When you need to **prove** the audit trail wasn't tampered with, wrap your store with `HashChainingAuditStore`:
+
+```csharp
+builder.Services.AddEfCoreAuditStore<MyDbContext>();
+builder.Services.AddAuditHashChaining();
+```
+
+Every appended `AuditRecord` is enriched with `PreviousRecordHash` and `CurrentRecordHash` (SHA-256, base64). Verification later detects deletions, modifications, and reorderings via `AuditRecordIntegrityHelper.VerifyAuditChain(records)`. Stacks cleanly with the retry decorator (`AddAuditStoreRetry` first, then `AddAuditHashChaining`) — see the [Tamper-Evident Hash Chain](#tamper-evident-hash-chain) section below for verification examples and concurrency notes.
 
 ## Buffered high-volume appends
 
@@ -398,6 +419,38 @@ This registers `EfCoreAuditSnapshotStore<TContext>` backed by a dedicated `Snaps
 ---
 
 ## Advanced Features
+
+### Tamper-Evident Hash Chain
+
+`HashChainingAuditStore` is a decorator over any `IAuditStore` that automatically fills `AuditRecord.PreviousRecordHash` and `AuditRecord.CurrentRecordHash` on every append, producing a SHA-256-linked chain like a small blockchain. Any deletion, modification, or reordering of records breaks the chain and is detectable at verification time.
+
+```csharp
+// 1. Wire up after registering an audit store
+services.AddEfCoreAuditStore<AppDbContext>();
+services.AddAuditHashChaining();   // <-- decorator
+```
+
+Every appended record now carries both hashes; the decorator handles ordering and lazy-loads the last chain head from the store on first append, so the chain survives process restarts.
+
+```csharp
+// 2. Verify anytime — typically from a /verify endpoint or scheduled job
+var records = await auditStore.QueryAsync(
+    new AuditQuery().WithPagination(0, 10_000)
+                    .OrderByProperty(nameof(AuditRecord.Timestamp), descending: false));
+
+var (isValid, brokenAt) = AuditRecordIntegrityHelper.VerifyAuditChain(records);
+if (!isValid)
+{
+    logger.LogError("Audit chain broken at index {Index} (record {Id})",
+        brokenAt, records[brokenAt].Id);
+}
+```
+
+**What's hashed**: only immutable fields (`Id`, `DataSubjectId`, `Entity`, `Field`, `Operation`, `Timestamp`). Mutable fields like `Details` are excluded so enrichment after persistence doesn't invalidate the chain. See `AuditRecordIntegrityHelper.ComputeRecordHash`.
+
+**Concurrency**: appends are serialized through a `SemaphoreSlim`. The chain is inherently sequential — two concurrent appends would otherwise pick the same `Previous` hash and fork. For high-throughput scenarios, shard by `DataSubjectId` across multiple stores.
+
+**Schema**: `AuditRecordEntity` carries two new nullable `string` columns (`PreviousRecordHash`, `CurrentRecordHash`). Existing schemas need a single `AddColumn` migration; records produced before the decorator was enabled have `null` hashes and `VerifyAuditChain` treats them as "cannot verify" (skips them rather than failing).
 
 ### Immutable Snapshots with Integrity Verification
 

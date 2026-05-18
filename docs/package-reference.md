@@ -122,10 +122,12 @@ Primary APIs:
 
 - `AddAuditStore<TStore>()`
 - `AddAuditStoreRetry(...)`
+- `AddAuditHashChaining()`
 - `AddBufferedAuditStore(...)`
 - `AddAuditOutbox<TOutbox>()`
 - `AddInMemoryAuditOutbox()`
 - `RetryingAuditStore`
+- `HashChainingAuditStore`
 - `BufferedAuditStore`
 - `OutboxAuditStore`
 - `JsonAuditOutboxSerializer`
