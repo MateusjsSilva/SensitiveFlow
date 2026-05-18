@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - SensitiveFlow.Audit
+
+- **`SensitiveFlowBuilder` + `AddSensitiveFlow(Action<SensitiveFlowBuilder>)` unified entry point**: Single fluent builder that replaces the scatter of `AddSensitiveFlowCore` / `AddEfCoreAuditStore` / `AddAuditHashChaining` / `AddHmacPseudonymizer` / `AddSensitiveFlowValidation` calls. Each referenced SensitiveFlow package contributes its own builder extensions (`UseEfCoreAuditStore`, `UseHashChaining`, `UseHmacPseudonymizer`, `UseStartupValidation`, etc.), so IntelliSense surfaces only what is actually installed. Existing `Add*` extensions remain as escape hatches.
+- **Builder shortcuts for audit decorators**: `UseAuditStore<TStore>()`, `UseRetry(...)`, `UseHashChaining()`, `UseBuffer(...)`.
+
+### Added - SensitiveFlow.Audit.EFCore
+
+- **`UseEfCoreAuditStore<TContext>()` builder extension** for the user-owned-DbContext overload, plus `UseEfCoreAuditStore(optionsAction)` for the dedicated-`AuditDbContext` flavour.
+
+### Added - SensitiveFlow.Anonymization
+
+- **`UseHmacPseudonymizer(secret)` builder extension** mirroring `AddHmacPseudonymizer`.
+
+### Added - SensitiveFlow.Diagnostics
+
+- **`UseStartupValidation()` builder extension**: Registers `AddSensitiveFlowValidation` with sensible defaults (`RequireAuditStore = true`, `FailOnError = true`) and accepts an optional callback to tweak them.
+- **`SF-CONFIG-015` startup diagnostic**: Scans loaded assemblies for properties carrying `[Redaction(... = OutputRedactionAction.Pseudonymize)]` (any context). When found and no `IPseudonymizer` is registered, emits a Warning naming the offending `Type.Property` and listing two concrete remedies (`AddHmacPseudonymizer` vs `AddTokenPseudonymizer` with `ITokenStore`). Surfaces the misconfiguration at startup instead of waiting for `[PSEUDONYMIZER_UNAVAILABLE]` markers to appear in audit details at runtime.
+
+### Added - SensitiveFlow.Core
+
+- **`INonReversiblePseudonymizer` marker interface**: Sub-interface of `IPseudonymizer` that signals an implementation cannot reverse a token back to the original value (e.g. one-way HMAC hashes). Startup diagnostics use this signal to skip warnings about missing `ITokenStore` registrations, which are only meaningful for reversible pseudonymization.
+
+### Changed - Package dependencies
+
+- **`SensitiveFlow.Anonymization` and `SensitiveFlow.Diagnostics` now reference `SensitiveFlow.Audit`** to host their `SensitiveFlowBuilder` extensions. The runtime coupling is unchanged — both packages already inspected audit types via reflection — but consumers will see `SensitiveFlow.Audit` appear as a transitive dependency.
+
+### Changed - SensitiveFlow.Anonymization
+
+- **`HmacPseudonymizer` now implements `INonReversiblePseudonymizer`**: No behavioural change — the type already threw `NotSupportedException` from `Reverse()`. The new marker interface lets startup diagnostics distinguish reversible from non-reversible pseudonymizers cleanly.
+
+### Fixed - SensitiveFlow.Diagnostics
+
+- **`SF-CONFIG-003` false positive on non-reversible pseudonymizers**: The warning "IPseudonymizer is registered without an ITokenStore" used to fire for any pseudonymizer, including `HmacPseudonymizer`. It now respects the new `INonReversiblePseudonymizer` marker and stays silent when the registered implementation is non-reversible by design.
+
 ## [1.0.0-preview.4] - 2026-05-18
 
 ### Added - SensitiveFlow.Core & Framework

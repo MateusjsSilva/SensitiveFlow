@@ -215,6 +215,8 @@ var token = pseudo.Pseudonymize("joao@example.com");
 // pseudo.Reverse(token) throws NotSupportedException
 ```
 
+`HmacPseudonymizer` implements `INonReversiblePseudonymizer` (a marker sub-interface of `IPseudonymizer`). Startup diagnostics use this signal to skip the `ITokenStore`-missing warning (`SF-CONFIG-003`), which is only meaningful for reversible pseudonymizers. Custom non-reversible implementations can opt in the same way.
+
 > Use `HmacPseudonymizer` for consistent join keys across systems that share the secret. Use `TokenPseudonymizer` for true reversibility.
 
 ---

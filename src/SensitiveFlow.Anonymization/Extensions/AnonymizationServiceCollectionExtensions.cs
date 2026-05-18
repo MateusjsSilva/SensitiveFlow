@@ -4,6 +4,7 @@ using SensitiveFlow.Anonymization.Decorators;
 using SensitiveFlow.Anonymization.Erasure;
 using SensitiveFlow.Anonymization.Export;
 using SensitiveFlow.Anonymization.Pseudonymizers;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Interfaces;
 
 namespace SensitiveFlow.Anonymization.Extensions;
@@ -84,6 +85,17 @@ public static class AnonymizationServiceCollectionExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(secretKey);
         services.AddSingleton<IPseudonymizer>(new HmacPseudonymizer(secretKey));
         return services;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddHmacPseudonymizer"/>. Registers a
+    /// deterministic, non-reversible <see cref="HmacPseudonymizer"/>.</summary>
+    public static SensitiveFlowBuilder UseHmacPseudonymizer(
+        this SensitiveFlowBuilder builder,
+        string secretKey)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddHmacPseudonymizer(secretKey);
+        return builder;
     }
 
     /// <summary>

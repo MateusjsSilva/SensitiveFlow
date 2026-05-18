@@ -35,6 +35,77 @@ public static class AuditServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers SensitiveFlow services through a fluent <see cref="SensitiveFlowBuilder"/>.
+    /// Recommended entry point — keeps wiring in one place and uses the registration order
+    /// each package expects. Each referenced SensitiveFlow package contributes extension
+    /// methods on the builder (<c>UseEfCoreAuditStore</c>, <c>UseHashChaining</c>,
+    /// <c>UseHmacPseudonymizer</c>, <c>UseStartupValidation</c>, …).
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddSensitiveFlow(sf =>
+    /// {
+    ///     sf.UseProfile(SensitiveFlowProfile.Strict);
+    ///     sf.UseEfCoreAuditStore&lt;AppDbContext&gt;();
+    ///     sf.UseHashChaining();
+    ///     sf.UseHmacPseudonymizer(builder.Configuration["Audit:Secret"]!);
+    ///     sf.UseStartupValidation();
+    /// });
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlow(
+        this IServiceCollection services,
+        Action<SensitiveFlowBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var builder = new SensitiveFlowBuilder(services);
+        configure(builder);
+        return services;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddAuditStore{TStore}"/>.</summary>
+    public static SensitiveFlowBuilder UseAuditStore<TStore>(this SensitiveFlowBuilder builder)
+        where TStore : class, IAuditStore
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddAuditStore<TStore>();
+        return builder;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddAuditStoreRetry"/>. Wraps the registered
+    /// <see cref="IAuditStore"/> with bounded exponential-backoff retries.</summary>
+    public static SensitiveFlowBuilder UseRetry(
+        this SensitiveFlowBuilder builder,
+        Action<RetryingAuditStoreOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddAuditStoreRetry(configure);
+        return builder;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddAuditHashChaining"/>. Wraps the registered
+    /// <see cref="IAuditStore"/> with a SHA-256-linked chain for tamper detection.</summary>
+    public static SensitiveFlowBuilder UseHashChaining(this SensitiveFlowBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddAuditHashChaining();
+        return builder;
+    }
+
+    /// <summary>Builder shortcut for <see cref="AddBufferedAuditStore"/>. Wraps the registered
+    /// store with an in-process buffer flushed by a background worker.</summary>
+    public static SensitiveFlowBuilder UseBuffer(
+        this SensitiveFlowBuilder builder,
+        Action<BufferedAuditStoreOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddBufferedAuditStore(configure);
+        return builder;
+    }
+
+    /// <summary>
     /// Registers a custom <see cref="IAuditStore"/> implementation as scoped.
     /// </summary>
     /// <typeparam name="TStore">

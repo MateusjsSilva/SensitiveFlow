@@ -83,6 +83,24 @@ builder.Services.AddEfCoreAuditStore(opt =>
     opt.UseSqlServer(builder.Configuration.GetConnectionString("AuditStorage")));
 ```
 
+### Unified registration (recommended)
+
+For most projects, the fluent builder collapses the scattered `Add*` calls into one block and gives IntelliSense-driven discovery of available features:
+
+```csharp
+using SensitiveFlow.Audit.Extensions;
+
+builder.Services.AddSensitiveFlow(sf =>
+{
+    sf.UseEfCoreAuditStore<MyDbContext>();
+    sf.UseHashChaining();                                 // SensitiveFlow.Audit
+    sf.UseHmacPseudonymizer(secret);                      // SensitiveFlow.Anonymization
+    sf.UseStartupValidation();                            // SensitiveFlow.Diagnostics
+});
+```
+
+Each `Use*` extension only appears when the corresponding package is referenced — install `SensitiveFlow.Audit.EFCore` and `UseEfCoreAuditStore` shows up; without it, only the in-package options surface. Existing `Add*` extensions remain available for advanced scenarios.
+
 If you need to store records elsewhere (e.g. MongoDB, Dapper), you can implement `IAuditStore` yourself:
 
 ```csharp

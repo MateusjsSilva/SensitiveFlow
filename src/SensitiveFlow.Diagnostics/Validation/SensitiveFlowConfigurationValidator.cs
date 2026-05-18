@@ -41,7 +41,11 @@ public sealed class SensitiveFlowConfigurationValidator
             diagnostics.Add(Error("SF-CONFIG-002", "No durable ITokenStore registration was found. Register one via AddEfCoreTokenStore<TContext>() or AddRedisTokenStore()."));
         }
 
-        if (provider.GetService<IPseudonymizer>() is not null && provider.GetService<ITokenStore>() is null)
+        // Only nag about a missing ITokenStore when the registered pseudonymizer is actually
+        // reversible. Implementations marked with INonReversiblePseudonymizer (e.g. HmacPseudonymizer)
+        // don't keep a mapping table — a token store is meaningless for them.
+        var pseudonymizer = provider.GetService<IPseudonymizer>();
+        if (pseudonymizer is not null && pseudonymizer is not INonReversiblePseudonymizer && provider.GetService<ITokenStore>() is null)
         {
             diagnostics.Add(Warning("SF-CONFIG-003", "IPseudonymizer is registered without an ITokenStore; reversible pseudonymization may not be durable."));
         }

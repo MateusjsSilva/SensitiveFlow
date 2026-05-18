@@ -137,10 +137,11 @@ when `SensitiveFlowValidationOptions.FailOnError` is `true`, the default):
 
 **Warnings** (reported but never throw):
 
-- `SF-CONFIG-003`: `IPseudonymizer` registered without `ITokenStore`.
+- `SF-CONFIG-003`: reversible `IPseudonymizer` registered without `ITokenStore`. Skipped for non-reversible implementations that opt in via `INonReversiblePseudonymizer` (e.g. `HmacPseudonymizer`).
 - `SF-CONFIG-009`: EF Core audit interceptor registered without `IAuditStore`.
 - `SF-CONFIG-010`: retention annotations found without `RetentionExecutor` or handlers.
-- `SF-CONFIG-011`: ASP.NET Core services registered but `UseSensitiveFlowAudit()` was not marked.
+- `SF-CONFIG-011`: ASP.NET Core services registered but `UseSensitiveFlowAudit()` was not marked. Make sure `app.UseSensitiveFlowAudit()` is called (not `app.UseMiddleware<SensitiveFlowAuditMiddleware>()` directly — the extension is what marks the pipeline) and that the validator runs after middleware wiring (right before `app.Run()`).
 - `SF-CONFIG-012`: middleware observed an authenticated user before it ran, which can indicate it was placed after authentication.
 - `SF-CONFIG-013`: in-memory audit outbox registered outside Development.
+- `SF-CONFIG-015`: a property carries `[Redaction(... = OutputRedactionAction.Pseudonymize)]` but no `IPseudonymizer` is registered. Register `AddHmacPseudonymizer(secret)` (non-reversible) or `AddTokenPseudonymizer()` with an `ITokenStore` (reversible) — without it, pseudonymized outputs degrade to `[PSEUDONYMIZER_UNAVAILABLE]` at runtime.
 - `SF-CONFIG-FAIL`: code on the exception thrown by `ValidateSensitiveFlow()` when one or more errors are present.

@@ -8,7 +8,6 @@ using Scalar.AspNetCore;
 using SensitiveFlow.Anonymization.Extensions;
 using SensitiveFlow.Anonymization.IncrementalExport;
 using SensitiveFlow.Anonymization.Streaming;
-using SensitiveFlow.AspNetCore;
 using SensitiveFlow.AspNetCore.Context;
 using SensitiveFlow.AspNetCore.Extensions;
 using SensitiveFlow.Audit.EFCore.Alerts;
@@ -26,40 +25,23 @@ using SensitiveFlow.Json.Extensions;
 using SensitiveFlow.Logging.Configuration;
 using SensitiveFlow.Logging.Extensions;
 
-Console.WriteLine(">>> PROCESS STARTED");
-
-
 var builder = WebApplication.CreateBuilder(args);
 
 // ===== SensitiveFlow Configuration =====
-
-// Core services
+//
+// Unified entry point — IntelliSense surfaces only what referenced packages expose.
+// Equivalent to chaining AddSensitiveFlowCore / AddSensitiveFlowEFCore / AddEfCoreAuditStore
+// / AddAuditHashChaining / AddHmacPseudonymizer / AddSensitiveFlowValidation in the right order.
 builder.Services.AddSensitiveFlowCore();
 builder.Services.AddSensitiveFlowEFCore();
-
-// Startup configuration validator: fails fast on missing required services
-// (e.g. [Redaction(... = Pseudonymize)] declared but no IPseudonymizer registered),
-// surfaces warnings via the report so they are visible in startup logs.
-builder.Services.AddSensitiveFlowValidation(opt =>
-{
-    opt.RequireAuditStore = true;
-    opt.FailOnError = true;
-});
-
-// Audit with EFCore persistence
-builder.Services.AddEfCoreAuditStore<ECommerceDbContext>();
-
-// Tamper-evident audit chain: SHA-256 links every record to the previous one.
-// Use AuditRecordIntegrityHelper.VerifyAuditChain(...) to detect deletions/modifications.
-builder.Services.AddAuditHashChaining();
-
-// Anonymization features for GDPR compliance
 builder.Services.AddSensitiveFlowAnonymization();
-
-// Pseudonymizer for IP address tokenization in audit middleware.
-// HmacPseudonymizer is non-reversible — use AddTokenPseudonymizer with a durable
-// ITokenStore for use cases that require reversal.
-builder.Services.AddHmacPseudonymizer("ecommerce-sample-secret-key-32-byte-min!!");
+builder.Services.AddSensitiveFlow(sf =>
+{
+    sf.UseEfCoreAuditStore<ECommerceDbContext>();   // durable store on the user's DbContext
+    sf.UseHashChaining();                            // SHA-256-linked, tamper-evident chain
+    sf.UseHmacPseudonymizer("ecommerce-sample-secret-key-32-byte-min!!");
+    sf.UseStartupValidation();                       // fail-fast on misconfigurations
+});
 builder.Services.AddSingleton(new IncrementalExportOptions { Enabled = true });
 builder.Services.AddSingleton(new StreamingExportOptions
 {
@@ -218,18 +200,6 @@ builder.Logging.AddDebug();
 
 var app = builder.Build();
 
-// Validate SensitiveFlow wiring before opening Kestrel. Throws on Error-severity
-// diagnostics (FailOnError = true above); Warnings are written to the startup log
-// so misconfigurations surface as soon as the process boots.
-var validationReport = app.Services.ValidateSensitiveFlow();
-foreach (var warning in validationReport.Diagnostics.Where(d => d.Severity == SensitiveFlowDiagnosticSeverity.Warning))
-{
-    app.Logger.LogWarning("[{Code}] {Message}", warning.Code, warning.Message);
-}
-
-Console.WriteLine(">>> APP BUILT, ABOUT TO MIGRATE");
-
-
 // ===== Middleware =====
 
 app.UseHttpsRedirection();
@@ -238,7 +208,9 @@ app.UseHttpsRedirection();
 app.UseSwagger();
 
 // SensitiveFlow middleware for audit context extraction
-app.UseMiddleware<SensitiveFlowAuditMiddleware>();
+// Use the extension (not UseMiddleware directly) so SensitiveFlowAspNetCorePipelineDiagnostics
+// records that the middleware was wired and SF-CONFIG-011 stays clean at startup validation.
+app.UseSensitiveFlowAudit();
 
 app.UseRouting();
 app.UseAuthorization();
@@ -262,40 +234,19 @@ app.MapPrometheusScrapingEndpoint();
 
 using (var scope = app.Services.CreateScope())
 {
-    Console.WriteLine(">>> Entered scope");
-
-    Console.WriteLine(">>> Resolving DbContext...");
     var context = scope.ServiceProvider.GetRequiredService<ECommerceDbContext>();
-    Console.WriteLine(">>> DbContext resolved");
 
-    try
+    var pending = context.Database.GetPendingMigrations().ToList();
+    if (pending.Count > 0)
     {
-        Console.WriteLine(">>> Calling CanConnect...");
-        var ok = context.Database.CanConnect();
-        Console.WriteLine($">>> CanConnect = {ok}");
-
-        Console.WriteLine(">>> Calling GetPendingMigrations...");
-        var pending = context.Database.GetPendingMigrations().ToList();
-        Console.WriteLine($">>> Pending migrations: {pending.Count}");
-
-        if (pending.Any())
-        {
-            Console.WriteLine(">>> Running Migrate...");
-            context.Database.Migrate();
-            Console.WriteLine(">>> Migrate done");
-        }
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($">>> DB FAILED: {ex.GetType().Name}: {ex.Message}");
-        if (ex.InnerException is not null) Console.WriteLine($">>> INNER: {ex.InnerException.GetType().Name}: {ex.InnerException.Message}");
-        throw;
+        app.Logger.LogInformation("Applying {Count} pending EF Core migrations.", pending.Count);
+        context.Database.Migrate();
     }
 
     // Seed sample data
     if (!context.Customers.Any())
     {
-        Console.WriteLine(">>> Seeding...");
+        app.Logger.LogInformation("Seeding sample customers and orders.");
         var customers = new[]
         {
             new ECommerce.Production.Sample.Models.Customer
@@ -375,6 +326,15 @@ using (var scope = app.Services.CreateScope())
         context.Orders.AddRange(orders);
         context.SaveChanges();
     }
+}
+
+// Validate SensitiveFlow wiring after the middleware pipeline is fully assembled.
+// Throws on Error-severity diagnostics (FailOnError = true); Warnings go to the
+// startup log so misconfigurations surface before the first request is served.
+var validationReport = app.Services.ValidateSensitiveFlow();
+foreach (var warning in validationReport.Diagnostics.Where(d => d.Severity == SensitiveFlowDiagnosticSeverity.Warning))
+{
+    app.Logger.LogWarning("[{Code}] {Message}", warning.Code, warning.Message);
 }
 
 app.Run();

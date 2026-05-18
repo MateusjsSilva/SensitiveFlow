@@ -17,7 +17,7 @@ namespace SensitiveFlow.Anonymization.Pseudonymizers;
 /// Use <see cref="HmacPseudonymizer"/> when you need consistent, key-controlled tokens
 /// without storing a mapping table (e.g. for join keys across systems that share the secret).
 /// </remarks>
-public sealed class HmacPseudonymizer : IPseudonymizer
+public sealed class HmacPseudonymizer : INonReversiblePseudonymizer
 {
     private readonly byte[] _keyBytes;
 

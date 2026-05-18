@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.Audit.EFCore.Maintenance;
 using SensitiveFlow.Audit.EFCore.Stores;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Interfaces;
 
 namespace SensitiveFlow.Audit.EFCore.Extensions;
@@ -57,5 +58,31 @@ public static class AuditEFCoreServiceCollectionExtensions
         services.TryAddSingleton<IAuditLogRetention>(sp => new AuditLogRetention<TContext>(
             sp.GetRequiredService<IDbContextFactory<TContext>>()));
         return services;
+    }
+
+    /// <summary>
+    /// Builder shortcut for <see cref="AddEfCoreAuditStore{TContext}"/>. Use when the
+    /// application's <typeparamref name="TContext"/> already maps <c>AuditRecordEntity</c>.
+    /// </summary>
+    public static SensitiveFlowBuilder UseEfCoreAuditStore<TContext>(this SensitiveFlowBuilder builder)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddEfCoreAuditStore<TContext>();
+        return builder;
+    }
+
+    /// <summary>
+    /// Builder shortcut for <see cref="AddEfCoreAuditStore(IServiceCollection, Action{DbContextOptionsBuilder})"/>.
+    /// Use when audit records should live in their own <c>AuditDbContext</c>.
+    /// </summary>
+    public static SensitiveFlowBuilder UseEfCoreAuditStore(
+        this SensitiveFlowBuilder builder,
+        Action<DbContextOptionsBuilder> optionsAction)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(optionsAction);
+        builder.Services.AddEfCoreAuditStore(optionsAction);
+        return builder;
     }
 }

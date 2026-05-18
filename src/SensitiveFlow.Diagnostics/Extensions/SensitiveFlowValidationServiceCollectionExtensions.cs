@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Exceptions;
 using SensitiveFlow.Core.Profiles;
 using SensitiveFlow.Diagnostics.Validation;
@@ -37,6 +38,25 @@ public static class SensitiveFlowValidationServiceCollectionExtensions
         services.AddSingleton(options);
         services.AddSingleton<SensitiveFlowConfigurationValidator>();
         return services;
+    }
+
+    /// <summary>
+    /// Builder shortcut for <see cref="AddSensitiveFlowValidation"/>. Enables startup
+    /// configuration validation with the supplied options; if none are given, sensible
+    /// defaults are used (requires audit store, fails on errors).
+    /// </summary>
+    public static SensitiveFlowBuilder UseStartupValidation(
+        this SensitiveFlowBuilder builder,
+        Action<SensitiveFlowValidationOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.AddSensitiveFlowValidation(opts =>
+        {
+            opts.RequireAuditStore = true;
+            opts.FailOnError = true;
+            configure?.Invoke(opts);
+        });
+        return builder;
     }
 
     /// <summary>
