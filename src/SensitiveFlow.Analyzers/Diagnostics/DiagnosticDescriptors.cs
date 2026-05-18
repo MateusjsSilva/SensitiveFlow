@@ -25,11 +25,11 @@ internal static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor MissingDataSubjectId = new(
         id: "SF0003",
         title: "Entity with sensitive data must expose a DataSubjectId",
-        messageFormat: "Entity '{0}' has [PersonalData]/[SensitiveData] members but no 'DataSubjectId' (or legacy 'UserId') property — SensitiveDataAuditInterceptor will throw at SaveChanges",
+        messageFormat: "Entity '{0}' has [PersonalData]/[SensitiveData] members but no 'DataSubjectId' (or legacy 'UserId') property — compilation will fail",
         category: "Privacy",
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "SensitiveDataAuditInterceptor requires a stable subject identifier. Without it, every SaveChanges that touches a sensitive field throws InvalidOperationException at runtime.");
+        description: "SensitiveDataAuditInterceptor requires a stable subject identifier. Compile-time validation enforces this requirement. Add a public DataSubjectId (or UserId for legacy compatibility) property to the entity.");
 
     public static readonly DiagnosticDescriptor PossibleUnannotatedPii = new(
         id: "SF0004",
@@ -39,4 +39,22 @@ internal static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true,
         description: "Properties whose names match common PII patterns (Email, Phone, Name, TaxId, Cpf, Ssn, Passport, Address, BirthDate, etc.) should be annotated so the library can audit, mask, and redact them.");
+
+    public static readonly DiagnosticDescriptor SensitiveDataReturnedWithoutAuthorization = new(
+        id: "SF0005",
+        title: "Sensitive data returned from endpoint without authorization",
+        messageFormat: "Method '{0}' returns sensitive member '{1}' but its endpoint is not protected by an authorization attribute",
+        category: "Privacy",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Endpoints that surface [PersonalData] or [SensitiveData] members should be guarded by [Authorize] (or an equivalent attribute) so the lack of authentication is not the reason personal data leaks.");
+
+    public static readonly DiagnosticDescriptor MissingRedactionAttribute = new(
+        id: "SF0006",
+        title: "Sensitive data property is missing [Redaction] attribute",
+        messageFormat: "Property '{0}' is marked with [{1}] but lacks [Redaction(...)] — it will be exposed unredacted in API responses, logs, and audit trails",
+        category: "Privacy",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Properties annotated with [PersonalData] or [SensitiveData] must explicitly declare how they should be redacted in each context (API response, logs, audit, export). Without [Redaction], the default is OutputRedactionAction.None, meaning the full PII value is exposed everywhere, defeating the purpose of marking it sensitive.");
 }

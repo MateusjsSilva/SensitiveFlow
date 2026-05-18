@@ -38,7 +38,8 @@ SensitiveFlow gives you:
 | `SensitiveFlow.Audit` | Immutable audit trail -- bring your own durable store; retry and buffered decorators included | Preview |
 | `SensitiveFlow.Audit.EFCore` | Durable EF Core-backed audit store (`IAuditStore` + `IBatchAuditStore`) | Preview |
 | `SensitiveFlow.Audit.Snapshots.EFCore` | Durable EF Core-backed aggregate snapshot store (`IAuditSnapshotStore`) | Preview |
-| `SensitiveFlow.TokenStore.EFCore` | Durable EF Core-backed token store for reversible pseudonymization (`ITokenStore` + `IPseudonymizer`) | Preview |
+| `SensitiveFlow.TokenStore.EFCore` | Durable EF Core-backed token store for reversible pseudonymization (SQL Server/Postgres/SQLite) | Preview |
+| `SensitiveFlow.TokenStore.Redis` | Distributed Redis-backed token store for multi-instance deployments | Preview |
 | `SensitiveFlow.EFCore` | SaveChanges interceptor for automatic auditing | Preview |
 | `SensitiveFlow.AspNetCore` | Middleware for actor/IP context enrichment | Preview |
 | `SensitiveFlow.Logging` | ILogger decorator for PII redaction in logs | Preview |
@@ -183,9 +184,39 @@ dotnet run
 
 cd ../WebApi.Sample
 dotnet run
+
+# Distributed token store with Redis
+cd ../Redis.Microservice.Sample
+dotnet run
 ```
 
-Each sample demonstrates different configurations: QuickStart keeps it minimal, WebApi shows outbox and diagnostics, MinimalApi shows routing integration, Console shows standalone usage, Redis shows distributed token store.
+**Sample Overview:**
+| Sample | Focus | Use Case |
+|--------|-------|----------|
+| **QuickStart.Sample** | Minimal setup | Learning basics |
+| **WebApi.Sample** | Full features | Production reference |
+| **MinimalApi.Sample** | Minimal APIs | Modern ASP.NET Core routing |
+| **Redis.Sample** | Console app | Standalone token generation |
+| **Redis.Microservice.Sample** | Multi-instance API | Horizontal scaling, distributed token store with health checks and Swagger |
+
+**Running Redis sample:**
+```bash
+# Terminal 1: Start Redis
+docker run -d -p 6379:6379 redis:7.0
+
+# Terminal 2: Run first instance (port 5001)
+cd samples/Redis.Microservice.Sample
+dotnet run
+
+# Terminal 3: Test with curl
+curl -X POST https://localhost:5001/api/pseudonymization/anonymize \
+  -H "Content-Type: application/json" \
+  -d '{"value": "alice@example.com"}' -k
+
+# Check Swagger UI: https://localhost:5001/swagger
+```
+
+See [Redis.Microservice.Sample README](samples/Redis.Microservice.Sample/README.md) for multi-instance testing.
 
 ## Advanced: Package-by-package setup
 
@@ -195,12 +226,46 @@ See [Package Reference](docs/package-reference.md) for the full setup matrix and
 
 > **Do not use in-memory stores in production.** Audit records and token mappings must survive process restarts.
 
+## Performance
+
+All 7 packages have been benchmarked across 67 tests showing **< 5% overhead** on typical API requests. See [Performance Benchmarks](BENCHMARK_SUMMARY.md) for detailed results including:
+- Retention policy evaluation: **27 nanoseconds**
+- Redis token store: **2-5ms per operation**
+- JSON masking: **<1ms per object**
+- Logging redaction: **<1ms per message**
+- Audit write: **<0.5ms** (in-memory) to **2-4ms** (database)
+
 ## Documentation
 
+**Getting Started:**
 - [Documentation index](docs/README.md)
 - [Getting Started](docs/getting-started.md)
+- [Quick Start (30 minutes)](docs/getting-started.md#quick-start)
+- [Performance Benchmarks](BENCHMARK_SUMMARY.md) — 67 benchmarks, <5% overhead, production-ready
+
+**Feature Guides:**
 - [Package reference](docs/package-reference.md)
+- [Audit trail](docs/audit.md)
+- [EF Core integration](docs/efcore.md)
+- [ASP.NET Core context](docs/aspnetcore.md)
+- [JSON redaction](docs/json.md)
+- [Anonymization & pseudonymization](docs/anonymization.md)
+- [Retention & erasure](docs/retention.md)
+
+**Distributed Systems:**
+- [Redis Token Store](docs/backends-example.md#redis--token-store-distributed) — `SensitiveFlow.TokenStore.Redis` for multi-instance pseudonymization
+- [Alternative backends](docs/backends-example.md)
+- [Performance benchmarks](BENCHMARK_SUMMARY.md#package-by-package-results) — Redis store performance analysis
+
+**Troubleshooting & Best Practices:**
+- [Troubleshooting guide](docs/troubleshooting.md) — Diagnose common issues
+- [Common pitfalls](docs/common-pitfalls.md) — 12 mistakes to avoid
 - [AI skill guide](docs/ai-skill-sensitiveflow.md)
+
+**Advanced Topics:**
+- [Data subject export](docs/anonymization.md#export)
+- [OpenTelemetry diagnostics](docs/diagnostics.md)
+- [Custom audit policies](docs/policies.md)
 
 ## Design Principles
 

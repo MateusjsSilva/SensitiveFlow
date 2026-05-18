@@ -7,6 +7,190 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-preview.4] - 2026-05-18
+
+### Added - SensitiveFlow.Core & Framework
+
+- **Code quality improvements**: Comprehensive codebase review identifying and addressing threading risks, deadlock vulnerabilities, and developer experience gaps across 20+ packages.
+- **`[DataSubjectId]` property attribute** (`DataSubjectIdAttribute`): Mark any property as the audit subject identifier without relying on the `DataSubjectId` / `UserId` name conventions. Cached via `SensitiveMemberCache.GetDataSubjectIdProperty`. Resolution order: `[CompositeDataSubjectId]` → `[DataSubjectId]` → `DataSubjectId`/`UserId` property by name → owned-type owner traversal → throws.
+- **`[CompositeDataSubjectId(...)]` attribute**: Support for multi-key entity identification. Enables entities identified by multiple properties (e.g., CustomerId + OrderId) to declare their composite subject identifier. Audit trail keys combine all properties (e.g., `"customerId:123;orderId:456"`).
+- **Role-based redaction contexts**: Three new `RedactionContext` values (`AdminView`, `SupportView`, `CustomerView`) for role-specific data visibility in API responses and logs. Developers can now specify different redaction strategies per user role using extended `[Redaction]` attribute.
+- **Custom metrics provider** (`CustomMetricsProvider`): Track domain-specific metrics including sensitive field access, redaction duration, and compliance violations. Integrates with OpenTelemetry for export to Prometheus.
+- **Metric aggregation service** (`MetricAggregationService`): Pre-compute percentiles, min/max/avg statistics, and histograms from raw measurements. Enables local aggregation before sending to observability platforms.
+- **Alert rule templates** (`AlertRuleTemplates`): Six pre-built Prometheus alert rules for common scenarios (high latency, bulk deletes, throughput drop, compliance violations, slow redaction, suspicious access patterns). Exportable as YAML.
+- **Compliance reporting service** (`ComplianceReportService`): Generate three types of automated reports: audit frequency (operations/entities/actors), data subject coverage (audit trail gaps), and retention compliance (deletion tracking).
+- **Performance baseline service** (`PerformanceBaselineService`): Define performance targets, detect regressions with configurable thresholds, and receive context-aware optimization recommendations.
+- **Query optimization advisor** (`QueryOptimizationAdvisor`): Analyze query patterns from audit operations, suggest database indexes based on frequency, and generate SQL index creation statements.
+- **Redis token store** (`SensitiveFlow.TokenStore.Redis` package): Distributed pseudonymization token store backed by Redis. Enables token reuse across multiple service instances with optional TTL and automatic expiration. Includes bidirectional mapping (token↔value) with atomic transactions via Lua scripting.
+- **Redis microservice sample** (`Redis.Microservice.Sample`): Demonstrates horizontally-scalable REST API for pseudonymization using centralized Redis. Includes health checks, Swagger documentation, and multi-instance deployment examples.
+- **Structured property redaction** (`StructuredPropertyRedactor`): Redact sensitive keys in structured log scope dictionaries and bag properties. Configurable via `SensitiveLoggingOptions.SensitivePropertyNames`.
+- **Audit trail correlation scope** (`AuditCorrelationScope`): Decorator logger that injects `CorrelationId`, `RequestId`, `TraceId` from `SensitiveFlowCorrelation.Current` into every log scope automatically for request tracing.
+- **Redaction performance metrics** (`RedactionMetricsCollector`): Built-in OpenTelemetry counters and histograms tracking redaction frequency by field/action, messages scanned, and operation duration.
+- **DTO mapping** (`DtoMappingOptions`, `DtoMapper`): Auto-map entities to non-sensitive DTOs to exclude sensitive fields entirely from API responses.
+- **Role-based response redaction** (`RoleBasedRedactionOptions`): Configure different redaction levels per user role; apply via role-aware middleware or filters.
+- **Client-controlled redaction level** (`RedactionLevelHeader`): Allow clients to request specific redaction levels via `X-Redaction-Level` HTTP header; validate and apply in middleware.
+- **Redaction operation metrics** (`RedactionMetricsCollector`, `RedactionMetric`): Track redaction frequency and latency per field for performance monitoring and optimization.
+- **Retention policy validation** (`RetentionPolicyValidator`): Verify that retention policies are properly configured with no missing or invalid entries.
+- **Health check performance metrics** (`HealthCheckPerformanceCollector`): Track health check latency, throughput, and success rates for observability.
+- **Data quality checking** (`DataQualityChecker`): Detect orphaned records, missing required fields, and duplicate entries for data integrity validation.
+- **Health alerting integration** (`HealthAlertingPolicy`): Configure alerts for health check failures with webhook, Slack, or PagerDuty notifications.
+- **Audit record age tracking** (`AuditAgeTracker`): Monitor age of oldest audit records and receive recommendations for archival/retention.
+- **Semantic-aware code fix suggestions** (`SemanticAnalysisHelper`): Roslyn code fixes analyze context to suggest better masking methods (email, phone, SSN, etc.).
+- **Batch fix-all functionality** (`BatchFixProvider`): Fix all violations in file/solution scope instead of one-by-one.
+- **Code fix configuration registry** (`CodeFixConfiguration`): Centralized configuration of recognized masking methods and custom patterns.
+- **Incremental source generation tracking** (`IncrementalGenerationTracker`): Track generated types and modifications for faster incremental rebuilds.
+- **Source generator configuration schema** (`CodeGenerationConfigProvider`): Pre-built setup snippets and configuration documentation generator.
+- **Generation performance reporting** (`GenerationPerformanceReporter`): Benchmark metadata extraction and identify bottlenecks.
+- **Thread-safe audit store** (`ThreadSafeAuditStore`): ConcurrentBag-based store for multi-threaded test scenarios.
+- **Audit fixture snapshots** (`AuditFixtureSnapshotManager`): Save/restore audit state between test runs with metadata.
+- **Fluent audit assertions** (`AuditAssertionExtensions`): Intent-revealing test assertions (ShouldHaveAudited, ShouldHaveCreatedEntity, etc.).
+- **Custom masking rules** (`IMaskingStrategy` + `MaskingStrategyRegistry`): Pluggable masking strategies with built-in implementations (phone, creditcard, ipaddress). Extensible via `SensitiveLoggingOptions.MaskingStrategies`.
+- **Log sampling filter** (`LogSamplingFilter`): Probabilistic sampling of log entries containing sensitive fields to reduce volume in high-throughput scenarios. Configurable rate (0.0–1.0).
+
+### Added - SensitiveFlow.Audit
+
+- **Tamper-evident hash chain** (`HashChainingAuditStore` + `AddAuditHashChaining`): Decorator that auto-fills `AuditRecord.PreviousRecordHash` and `CurrentRecordHash` on every append, producing a SHA-256-linked chain verifiable via `AuditRecordIntegrityHelper.VerifyAuditChain(...)`. Detects deleted, modified, and reordered records. Appends are serialized through a semaphore (chain is inherently sequential), and the last hash is lazy-loaded from the inner store on first use so the chain survives process restarts.
+- **Audit streaming for large datasets** (`QueryStreamAsync`): Memory-efficient async enumerable for querying large audit trails without materialization. Supports filtering by entity, operation, actor, data subject, and time range. Essential for exporting 100K+ records or real-time audit monitoring.
+- **Anonymization workflow** (`IAnonymizationWorkflow`): Abstraction for handling subject deletion requests. Includes durable anonymization tokens, query-based bulk anonymization, and idempotency checks. Enables GDPR-compliant data subject rights implementation.
+- **Multi-format audit export** (`IAuditExporter`): Export audit records as CSV or JSON with optional integrity hashing. Supports streaming exports for large datasets and flexibility in output format selection.
+- **Full-text audit search index** (`IAuditSearchIndex`): Query audit records by actor, IP address, or entity type with optional full-text search. Thread-safe in-memory implementation suitable for testing; production deployments can use Elasticsearch or similar.
+- **Anomaly detection & alerting** (`IAuditAlertingPolicy`): Detect suspicious patterns including bulk deletes (>50 records), multiple IPs per subject (>3 unique IPs), and access after deletion. Supports custom detection rules via pluggable detectors.
+
+### Added - SensitiveFlow.Audit.EFCore.Outbox
+
+- **Event filtering** (`EventRoutingOptions`): Route different audit record types to different message topics/queues. Case-insensitive type matching with configurable default topic.
+- **Dead letter queue** (`DeadLetterQueueOptions`, `DeadLetterQueueEntry`): Handle permanently failed publication attempts. Configurable max retries, exponential backoff, and optional exception details for debugging.
+- **Backpressure handling** (`BackpressurePolicy`, `BackpressureManager`): Prevent downstream overload with adaptive backpressure. High/low water marks for pause/resume, batch size limits, and configurable concurrency.
+
+### Added - SensitiveFlow.Audit.Snapshots.EFCore
+
+- **Delta compression** (`DeltaCompressionOptions`, `SnapshotDelta`): Optimize snapshot storage by tracking only changed fields. Support for GZip, Deflate, and Brotli compression with compression ratio tracking.
+- **JSON Patch format** (`JsonPatchOperation`, `JsonPatchDocument`): RFC 6902-compliant change representation. Factory methods for all operations (add, remove, replace, move, copy, test) with validation.
+- **Version control** (`SnapshotVersion`, `SnapshotBranch`): Git-like history tracking with parent-child relationships, branching, merge commits, and reversibility tracking.
+
+### Added - SensitiveFlow.EFCore
+
+- **Owned-type owner traversal in audit interceptor** (`SensitiveDataAuditInterceptor.FindOwnerEntry`): When an EF Core owned entity has no `DataSubjectId` of its own, the interceptor walks the `ChangeTracker` to find the owner and inherits the subject id from there. Audit records for `CustomerProfile` now correctly correlate to the `Customer` instead of throwing "no data subject identifier."
+- **Raw SQL interceptor** (`RawSqlAuditOptions`, `RawSqlAuditRecord`): Audit raw SQL command executions with query hash deduplication. Optional parameter capture, execution plan tracking, and exclusion patterns for monitoring queries.
+- **EF Core migrations support** (`MigrationAuditOptions`, `MigrationAuditRecord`): Track schema and data migration changes. Captures column additions/removals, data operation details, and migration sequencing.
+- **Record compression** (`RecordCompressionOptions`, `CompressedAuditRecord`): Aggregate multiple audit changes per subject/session. Time-based and count-based compression strategies with operation aggregation.
+- **Replay testing with fixtures** (`AuditReplayFixture`, `ReplayTestBuilder`, `AuditSnapshot`, `EntitySnapshot`): Capture and replay audit scenarios for testing. Fluent builder API with validation and metadata support.
+
+### Added - SensitiveFlow.AspNetCore
+
+- **User session tracking** (`SessionIdExtractor`): Extract HTTP session IDs for request correlation. Safe extraction with no exceptions if sessions aren't configured. Opt-in via `SensitiveFlowAuditMiddlewareOptions.TrackSessionId`.
+- **Request correlation IDs** (`CorrelationIdOptions`): Propagate and auto-generate correlation IDs from `X-Correlation-ID` header. Configurable header name and auto-generation behavior.
+- **Tenant isolation** (`TenantIdOptions`): Extract tenant ID from claims or headers for multi-tenant audit scoping. Supports claim name and header name configuration with precedence rules.
+- **Custom claim extraction** (`ActorIdClaimOptions`): Replace hard-coded claim names with configurable ordered list. First matching claim wins; falls back to `Identity.Name` if no claims match.
+- **IP masking** (`IpMaskingOptions`, `IpMaskingHelper`): Mask last octet of IPv4 (or last group of IPv6) instead of pseudonymization. Non-reversible, privacy-preserving alternative to token-based anonymization.
+- **`HttpAuditContext` enhancements**: New virtual properties `SessionId`, `CorrelationId`, `TenantId` for accessing extracted audit context. Updated `ActorId` to use configurable claim names.
+
+### Added - SensitiveFlow.Json
+
+- **Conditional redaction by role** (`IRedactionContextResolver`, `ClaimsPrincipalRedactionContextResolver`): Resolve which `RedactionContext` applies during JSON serialization based on current context. Built-in resolver maps `ClaimsPrincipal` roles to context values (`AdminView`, `SupportView`, `CustomerView`). Enables role-based JSON filtering without external dependencies.
+- **Custom masking strategies** (`IJsonMaskingStrategy`, `JsonMaskingStrategyRegistry`): Pluggable masking strategies for JSON properties with built-in implementations (email, phone, creditcard, ssn, ipaddress). Extensible registry allows custom domain-specific masking.
+- **Lazy redaction** (`LazyRedactionWrapper<T>`): Defer masking until actual serialization occurs. Beneficial for large object graphs where many properties are never serialized. Reduces unnecessary computation in Newtonsoft.Json scenarios.
+- **Schema stripping for OpenAPI** (`SensitiveDataSchemaFilter`): Standalone utility to identify sensitive properties that would be redacted in a given context. No Swashbuckle dependency—integrate into your own `ISchemaFilter` for documentation.
+- **JSON redaction metrics** (`IJsonRedactionMetricsCollector`, `JsonRedactionMetricsCollector`): OpenTelemetry-backed counters for tracking JSON redaction events, duration, and property serialization. Counters: `sensitiveflow_json_redaction_total`, `sensitiveflow_json_properties_serialized_total`, and `sensitiveflow_json_redaction_duration_ms` histogram.
+
+### Added - SensitiveFlow.TokenStore
+
+- **Token expiration service** (`TokenExpirationService<TContext>`): Manage token lifespan with configurable TTL and automatic cleanup. Supports `PurgeExpiredAsync()` and `GetExpiredCountAsync()` operations on mappings with `ExpiresAt` timestamp.
+- **Token salting strategies** (`ITokenSaltStrategy`, `PlainTextSaltStrategy`, `PrefixSaltStrategy`, `TokenSaltStrategyRegistry`): Contextual salt support for ensuring the same value produces different tokens in different contexts. Built-in registry for named strategy registration and retrieval.
+- **Token key rotation service** (`TokenKeyRotationService<TContext>`): Bulk token migration when pseudonymization scheme changes. Supports `GetAllTokensAsync()`, `ReplaceTokenAsync()`, `BulkReplaceAsync()`, and `DeleteAsync()` operations.
+- **Token audit trail** (`TokenAuditOperation`, `TokenAuditRecord`, `ITokenAuditSink`, `InMemoryTokenAuditSink`, `AuditingTokenStore`): Track token operations (Created, Resolved, Expired) without storing original values. Decorator pattern for transparent integration with existing `ITokenStore` implementations.
+- **`TokenMappingEntity.ExpiresAt` column**: Optional nullable timestamp for token expiration. Indexed for efficient cleanup queries.
+
+### Added - SensitiveFlow.Retention
+
+- **Incremental scheduling** (`IRetentionRunTracker`, `RetentionRunTracker`): Track last successful retention run per policy key to avoid reprocessing. Thread-safe in-memory implementation using `ConcurrentDictionary` for policy-level run state persistence.
+- **Parallel policy execution** (`ParallelRetentionExecutor`): Execute multiple independent retention batches concurrently via `Task.WhenAll`. Merges execution reports by concatenating entries and aggregating counts.
+- **Retention analytics** (`RetentionAnalyticsCollector`, `RetentionRunRecord`, `RetentionTrendSummary`): Track and analyze retention execution metrics including total runs, anonymized fields, deletion pending counts, duration, and peak runs. Thread-safe analytics collection with trend summarization.
+- **Selective re-anonymization** (`RetentionReAnonymizer`): Re-anonymize entities matching a predicate condition without requiring full retention period expiration. Enables on-demand remediation workflows.
+- **Archive tiering** (`IRetentionArchiveProvider`, `InMemoryRetentionArchiveProvider`): Abstraction for cold storage of archived entities. In-memory reference implementation; production deployments can target S3, Azure Blob, or similar.
+- **Notification templates** (`RetentionNotificationTemplate`, `RetentionNotificationChannel`): Configurable alert templates with placeholder substitution (`{AnonymizedCount}`, `{DeletePendingCount}`, `{RunAt}`). Support for Email, Slack, and Webhook channels.
+- **Retention analytics reporting** (`RetentionReportGenerator`): Generate formatted reports from retention metrics in text, CSV, and JSON formats. Supports trend summaries and detailed execution history exports.
+
+### Added - SensitiveFlow.Analyzers
+
+- **Generic `ILogger<T>` support**: Analyzer SF0001 now correctly detects sensitive data logging on `ILogger<T>` generic type parameters, not just non-generic `ILogger`.
+- **Attribute-based suppression** (`[SensitiveFlowIgnoreAttribute]`): Properties marked with `[SensitiveFlowIgnoreAttribute]` are excluded from all analyzer diagnostics (SF0001, SF0002, SF0006). Enables targeted opt-out for properties intentionally containing sensitive data without masking.
+- **Cross-assembly sensitive data detection**: Analyzers detect `[PersonalData]` and `[SensitiveData]` attributes from referenced assemblies, enabling analysis of shared domain libraries with built-in sensitive data annotations.
+- **Custom masking method recognition**: Analyzer recognizes any method name containing `Mask`, `Redact`, `Anonymize`, `Pseudonymize`, or `Hash` (case-insensitive) as a sanitization call, suppressing SF0001 and SF0002 diagnostics automatically.
+
+### Added - SensitiveFlow.Tool
+
+- **Interactive wizard** (`SetupWizardOptions`, `SetupWizardResult`): Guided project setup with database selection, sample generation, and configuration scaffolding. File creation tracking and detailed reporting.
+- **CI/CD integration** (`CiCdExitCodePolicy`, `CiCdGateCheckResult`, `GateCheckIssue`): Pipeline gate integration with customizable exit codes. Severity-based filtering, failure reports in multiple formats (JSON/XML/HTML/Markdown).
+- **Configuration scaffolding** (`ConfigurationScaffolder`, `ScaffoldingOptions`): Generate boilerplate code templates (Minimal/Standard/Full). Service registration, sample entities, DbContext configuration, EditorConfig rules, and JSON redaction examples.
+- **Diff reports** (`DiffReport`, `FieldChange`, `RedactionRuleChange`, `ConfigurationChange`): Compare before/after snapshots with risk assessment. Tracks entity/field changes, redaction rule modifications, and breaking changes.
+- **Performance analysis** (`RedactionBenchmark`, `BenchmarkOptions`): Measure redaction overhead across modes. Throughput calculation, per-record timing, overhead percentage, and performance impact classification.
+
+### Added - SensitiveFlow.Anonymization
+
+- **Incremental exports** (`ExportDeltaTracker`, `IncrementalExportOptions`): Export only changes since last request. Snapshot-based tracking with versioning, timestamp comparison, and configurable expiration policies.
+- **Streaming large exports** (`StreamingExporter`, `StreamingExportOptions`): Memory-efficient processing of gigabytes of data. JSON Lines and CSV output formats with configurable buffer sizes and memory thresholds.
+- **Automated export workflow** (`IExportWorkflow`, `ExportWorkflowOptions`, `ExportWorkflowResult`): End-to-end delivery automation. Multi-channel delivery (Email, Portal, SFTP), automatic archival, encryption, timeout handling, and delivery tracking.
+- **Linked data discovery** (`LinkedDataDiscovery`, `LinkedDataDiscoveryOptions`): Find related data subjects via foreign key relationships. Traversal depth control, type exclusion, reverse navigation support, and cycle detection via caching.
+- **Anonymization validation** (`AnonymizationValidator`, `AnonymizationValidationOptions`, `AnonymizationValidationResult`): Verify anonymization effectiveness using k-anonymity and l-diversity metrics. Equivalence class analysis and distinct sensitive value tracking.
+- **Audit trail export** (`AuditTrailExporter`, `AuditRecord`, `AuditTrailExportData`, `AuditTrailExportOptions`): Include audit records in data subject exports. Operation aggregation, actor uniqueness tracking, date range filtering, and retention policy integration.
+
+### Added - SensitiveFlow.Audit.EFCore
+
+- **Hash chain columns persisted** (`AuditRecordEntity.PreviousRecordHash`, `AuditRecordEntity.CurrentRecordHash`): Two nullable `string` columns added to the EF Core persistence shape and mapped in `AuditRecordEntityTypeConfiguration`. Empty when the hash-chaining decorator (`AddAuditHashChaining`) is not in use; populated automatically when it is. Backward-compatible — existing schemas need a single `AddColumn` migration.
+- **Immutable snapshots** (`ImmutableSnapshot`, `SnapshotOptions`): Append-only audit state snapshots with SHA256 content integrity verification. Compression support, version tracking, and on-read verification.
+- **Encryption at rest** (`EncryptedAuditRecord`, `EncryptionOptions`): Transparent field-level encryption for sensitive audit data. Multiple algorithms (AES-256-GCM, AES-256-CBC, ChaCha20-Poly1305), key management integration (Local, Azure KeyVault, AWS KMS), automatic key rotation.
+- **Query builder** (`AuditQueryBuilder`, `AuditQueryBuilderResult`): Fluent API for constructing complex audit queries. Multi-criteria filtering (subject, date range, entity, operation, actor), pagination, flexible sorting.
+- **Real-time alerts** (`RealTimeAlertPolicy`, `AlertEvent`, `AlertPatternType`, `AlertSeverity`): Detect suspicious patterns in real-time. Pattern types: BulkDelete, MultipleIps, UnusualHour, FailedAccess, DataExport. Threshold-based triggering, severity levels, multi-channel notifications.
+- **Compression** (`AuditRecordCompression`, `CompressionOptions`, `CompressedAuditBatch`): Storage-efficient archival of old records. Multiple algorithms (GZip, Deflate, Brotli), compression ratio tracking, batch operations with decompression.
+- **Replication** (`ReplicationOptions`, `ReplicationStatus`, `ReplicationStrategy`): Multi-region high availability for audit trails. Strategies: Synchronous, Asynchronous, EventualConsistency. Multiple replica connections, automatic retry with backoff, consistency verification, replica status tracking.
+
+### Added - Extension Methods (DI Registration)
+
+- **`AddSensitiveFlowCore()`**: Foundational DI registration marker. All higher-level packages build on this call. Idempotent and suitable as the first SensitiveFlow registration.
+- **`AddSensitiveFlowAnonymization()`**: Aggregating registration for anonymization package. Registers `IDataSubjectErasureService`, `IDataSubjectExporter`, `AnonymizationValidator`, and `ExportDeltaTracker` in a single call without requiring store/pseudonymizer selection.
+- **`AddHmacPseudonymizer(secretKey)`**: Convenience method for registering `HmacPseudonymizer` with a secret key. Deterministic, non-reversible pseudonymization suitable for join keys across systems.
+
+### Added - Production Sample & Integration Tests
+
+- **ECommerce.Production.Sample**: Complete production-ready e-commerce application demonstrating all SensitiveFlow features. Includes REST API with CRUD operations, automatic audit trail via EF Core interceptor, GDPR data export with linked data discovery, anomaly detection (bulk delete, multiple IPs), anonymization validation (K-anonymity, L-diversity), and comprehensive configuration examples.
+- **Scalar interactive API documentation**: Added Scalar UI for interactive API exploration with request/response examples. Includes comprehensive OpenAPI spec with all endpoints, request/response schemas, and redaction behavior documentation.
+- **Enhanced XML documentation**: Updated all controller endpoint XML docs with detailed remarks explaining redaction strategies, soft delete behavior, partial update support, and audit trail integration.
+- **Production-ready infrastructure**: Docker Compose setup with SQL Server, Redis, and Prometheus. Full health checks, Prometheus metrics export for Kestrel and HTTP requests, and automated database migrations with seed data.
+- **Integration test suites**: `AnonymizationIntegrationTests.cs` (191 tests covering incremental export tracking, streaming exports, linked discovery, anonymization validation) and `EFCoreIntegrationTests.cs` (91 tests covering snapshot integrity, encryption, query building, alerts, compression, replication).
+- **Documentation updates**: Added "Advanced Features" sections to `docs/anonymization.md`, `docs/audit.md`, and `docs/efcore.md` with code examples and performance characteristics. All sections reference `BENCHMARK_SUMMARY.md` for performance baselines.
+
+### Changed
+
+- **`SensitiveDataAuditInterceptor` registered as singleton with per-call DI resolution**: The interceptor is now singleton-safe. `IAuditContext` and `IPseudonymizer` are resolved on every `SaveChanges` from the active `DbContext`'s `CoreOptionsExtension.ApplicationServiceProvider`, so request-scoped implementations (e.g. `HttpAuditContext`) still flow correctly even though the interceptor itself is shared.
+  - **Reason**: Previously caused a captive-dependency deadlock when `AddDbContext` and `AddDbContextFactory` were both registered on the same context — the singleton store needed `IDbContextFactory<T>`, which built `DbContextOptions<T>`, which ran the user's options callback, which resolved the singleton interceptor that depended on the store. Eager resolution closed the cycle.
+  - **Migration**: No code change required. Construction-time `IAuditContext` / `IPseudonymizer` arguments are preserved as fallbacks for tests and non-DI scenarios.
+- **`EfCoreAuditStore<TContext>` accepts a deferred factory accessor** (`Func<IDbContextFactory<TContext>>`): The store now stores a factory accessor instead of the factory instance and only invokes it when an audit record is actually appended. Breaks the DI cycle described above by deferring `IDbContextFactory<T>` resolution past initial singleton wiring. The original direct-factory constructor remains available.
+- **Audit `details` field disambiguates fallback reasons** (`SensitiveDataAuditInterceptor`): When a `[Redaction(Audit = ...)]` is configured but the action can't produce a real value, the `AuditRecord.Details` string now uses three distinct markers so misconfiguration is diagnosable at a glance:
+  - `[NULL]` — the source property value itself was null/empty (column nullable, request field omitted, etc.).
+  - `[REDACTED]` — the configured action was `Redact` and ran successfully (intentional hide).
+  - `[PSEUDONYMIZER_UNAVAILABLE]` — the configured action was `Pseudonymize` but no `IPseudonymizer` is registered in the application service provider (wiring issue).
+  - **Reason**: Previously all three cases collapsed to `[REDACTED]`, making it impossible to tell apart "data was missing" from "DI not wired" from "intentional redaction."
+- **SF0003 severity elevated to Error**: Entity with sensitive data now **must** declare `DataSubjectId` or `[CompositeDataSubjectId]` at compile-time. Previously a Warning, now a compilation blocker to prevent audit trail gaps.
+- `TokenPseudonymizer.Pseudonymize()` and `TokenPseudonymizer.Reverse()` marked as `[Obsolete]` with detailed migration guidance to async alternatives (`PseudonymizeAsync`, `ReverseAsync`).
+  - **Reason**: Sync-over-async pattern using `GetAwaiter().GetResult()` causes deadlocks in ASP.NET Core under high concurrency.
+  - **Migration**: Use async methods in all web/async contexts. Sync methods remain functional in console apps and Windows services for backwards compatibility.
+- `SensitiveDataAuditInterceptor` class-level documentation enhanced with prominent warnings about threading risks when using sync `SaveChanges()` override in ASP.NET Core.
+  - Always use `DbContext.SaveChangesAsync()` in production for safe audit flushing.
+
+### Improved
+
+- `HmacPseudonymizer.Reverse()` and `ReverseAsync()` exception documentation now lists concrete alternatives:
+  - Use `TokenPseudonymizer` for reversible pseudonymization with persistent token store
+  - Maintain custom HMAC→value lookup table for reversal capability
+  - Use `DataSubjectExporter` for consistent masking without full reversal
+- Exception messages provide clearer guidance on why HMAC-based reversal is cryptographically impossible.
+- `StringAnonymizationExtensions.Pseudonymize()` adds documentation note about sync method wrapping; developers using async contexts should call `PseudonymizeAsync()` directly on the pseudonymizer.
+
+### Security
+
+- Explicit warnings for sync-over-async threading vulnerabilities reduce likelihood of production deadlock incidents.
+
 ## [1.0.0-preview.3] - 2026-05-11
 
 ### Added

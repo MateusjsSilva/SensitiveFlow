@@ -31,7 +31,7 @@ public static class AuditEFCoreServiceCollectionExtensions
         services.AddDbContextFactory<AuditDbContext>(optionsAction);
         services.AddSingleton<IAuditStore>(sp =>
             new EfCoreAuditStore<AuditDbContext>(
-                sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(),
+                sp.GetRequiredService<IDbContextFactory<AuditDbContext>>,
                 static ctx => ctx.AuditRecords));
         services.TryAddSingleton<IAuditLogRetention>(sp => new AuditLogRetention<AuditDbContext>(
             sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(),
@@ -47,9 +47,13 @@ public static class AuditEFCoreServiceCollectionExtensions
     public static IServiceCollection AddEfCoreAuditStore<TContext>(this IServiceCollection services)
         where TContext : DbContext
     {
+        // Pass a Func — deferred resolution. Resolving IDbContextFactory<TContext> eagerly
+        // here forces EF to build DbContextOptions<TContext>, which (when AddDbContext is
+        // also registered on the same TContext) runs the user's options action and recurses
+        // back into the singleton interceptor that depends on this very store → deadlock.
         services.AddSingleton<IAuditStore>(sp =>
             new EfCoreAuditStore<TContext>(
-                sp.GetRequiredService<IDbContextFactory<TContext>>()));
+                sp.GetRequiredService<IDbContextFactory<TContext>>));
         services.TryAddSingleton<IAuditLogRetention>(sp => new AuditLogRetention<TContext>(
             sp.GetRequiredService<IDbContextFactory<TContext>>()));
         return services;

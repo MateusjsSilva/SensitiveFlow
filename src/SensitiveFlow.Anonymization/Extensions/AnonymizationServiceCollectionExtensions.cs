@@ -67,6 +67,26 @@ public static class AnonymizationServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers <see cref="HmacPseudonymizer"/> as the singleton <see cref="IPseudonymizer"/>.
+    /// Use when you need consistent, deterministic tokens without persisting a mapping table
+    /// (e.g. join keys across systems that share the secret). Not reversible.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="secretKey">
+    /// Secret key used for HMAC-SHA256. Must encode to at least 32 UTF-8 bytes. Store it in
+    /// a secret manager (Azure Key Vault, AWS Secrets Manager, etc.) — losing or leaking it
+    /// invalidates the entire token namespace.
+    /// </param>
+    public static IServiceCollection AddHmacPseudonymizer(
+        this IServiceCollection services,
+        string secretKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(secretKey);
+        services.AddSingleton<IPseudonymizer>(new HmacPseudonymizer(secretKey));
+        return services;
+    }
+
+    /// <summary>
     /// Wraps the registered <see cref="ITokenStore"/> with <see cref="CachingTokenStore"/>
     /// to avoid repeated roundtrips for hot pseudonymization mappings.
     /// </summary>
@@ -135,6 +155,30 @@ public static class AnonymizationServiceCollectionExtensions
     public static IServiceCollection AddDataSubjectExport(this IServiceCollection services)
     {
         services.TryAddSingleton<IDataSubjectExporter, DataSubjectExporter>();
+        return services;
+    }
+
+    /// <summary>
+    /// Aggregating registration for the SensitiveFlow.Anonymization package. Registers the
+    /// erasure service, data-subject exporter, and the default validator/tracker singletons
+    /// so callers can start using anonymization features without picking individual methods.
+    /// </summary>
+    /// <remarks>
+    /// Does NOT register an <see cref="ITokenStore"/> or <see cref="IPseudonymizer"/> — those
+    /// require a durable store choice and must be wired explicitly via
+    /// <see cref="AddTokenStore{TStore}"/> and <see cref="AddTokenPseudonymizer"/>.
+    /// </remarks>
+    public static IServiceCollection AddSensitiveFlowAnonymization(this IServiceCollection services)
+    {
+        services.AddDataSubjectErasure();
+        services.AddDataSubjectExport();
+
+        services.TryAddSingleton<SensitiveFlow.Anonymization.Validation.AnonymizationValidator>(sp =>
+            new SensitiveFlow.Anonymization.Validation.AnonymizationValidator(
+                new SensitiveFlow.Anonymization.Validation.AnonymizationValidationOptions()));
+
+        services.TryAddSingleton<SensitiveFlow.Anonymization.IncrementalExport.ExportDeltaTracker>();
+
         return services;
     }
 }

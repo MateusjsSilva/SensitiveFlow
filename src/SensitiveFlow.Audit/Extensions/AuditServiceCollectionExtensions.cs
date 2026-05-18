@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SensitiveFlow.Audit.Decorators;
+using SensitiveFlow.Audit.Implementations;
+using SensitiveFlow.Audit.InMemory;
 using SensitiveFlow.Audit.Outbox;
 using SensitiveFlow.Core.Interfaces;
 
@@ -12,6 +14,26 @@ namespace SensitiveFlow.Audit.Extensions;
 /// </summary>
 public static class AuditServiceCollectionExtensions
 {
+    /// <summary>
+    /// Registers core SensitiveFlow services. This is the foundational registration call when
+    /// bootstrapping SensitiveFlow — all higher-level packages (Audit, EFCore, AspNetCore,
+    /// Anonymization) build on top of it.
+    /// </summary>
+    /// <remarks>
+    /// Currently a no-op marker method that exists to provide a uniform bootstrap entry point.
+    /// Core attributes (<see cref="SensitiveFlow.Core.Attributes.PersonalDataAttribute"/>,
+    /// <see cref="SensitiveFlow.Core.Attributes.SensitiveDataAttribute"/>, etc.) do not require
+    /// DI registration — they are discovered by reflection at runtime by the audit interceptor.
+    /// <para>
+    /// Idempotent: calling more than once is safe.
+    /// </para>
+    /// </remarks>
+    public static IServiceCollection AddSensitiveFlowCore(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services;
+    }
+
     /// <summary>
     /// Registers a custom <see cref="IAuditStore"/> implementation as scoped.
     /// </summary>
@@ -163,6 +185,55 @@ public static class AuditServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Wraps the registered <see cref="IAuditStore"/> with <see cref="HashChainingAuditStore"/>
+    /// so every appended record carries a SHA-256 hash chained to the previous record. Enables
+    /// tamper-evident audit trails verifiable via <see cref="SensitiveFlow.Core.Integrity.AuditRecordIntegrityHelper"/>.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <remarks>
+    /// <para>
+    /// Call this <b>after</b> <see cref="AddAuditStore{TStore}"/> (or any other registration of
+    /// <see cref="IAuditStore"/>). The original registration is replaced — only the
+    /// hash-chaining decorator is resolved as <see cref="IAuditStore"/>.
+    /// </para>
+    /// <para>
+    /// The chain head is lazy-loaded from the inner store on first append, so the chain
+    /// survives process restarts. Appends are serialized through a semaphore because the
+    /// chain is inherently sequential. For high-throughput scenarios, consider sharding by
+    /// <c>DataSubjectId</c> across multiple stores.
+    /// </para>
+    /// </remarks>
+    public static IServiceCollection AddAuditHashChaining(this IServiceCollection services)
+    {
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(IAuditStore))
+            ?? throw new InvalidOperationException(
+                $"No {nameof(IAuditStore)} registration was found. Call AddAuditStore<T>() before AddAuditHashChaining().");
+
+        services.Remove(existing);
+
+        if (existing.ImplementationType is not null)
+        {
+            services.Add(new ServiceDescriptor(existing.ImplementationType, existing.ImplementationType, existing.Lifetime));
+            services.Add(new ServiceDescriptor(typeof(IAuditStore),
+                sp => new HashChainingAuditStore((IAuditStore)sp.GetRequiredService(existing.ImplementationType)),
+                existing.Lifetime));
+        }
+        else if (existing.ImplementationFactory is not null)
+        {
+            var factory = existing.ImplementationFactory;
+            services.Add(new ServiceDescriptor(typeof(IAuditStore),
+                sp => new HashChainingAuditStore((IAuditStore)factory(sp)),
+                existing.Lifetime));
+        }
+        else if (existing.ImplementationInstance is IAuditStore instance)
+        {
+            services.AddSingleton<IAuditStore>(new HashChainingAuditStore(instance));
+        }
+
+        return services;
+    }
+
+    /// <summary>
     /// Registers an in-memory audit outbox and wraps the registered
     /// <see cref="IAuditStore"/> with <see cref="OutboxAuditStore"/>.
     /// </summary>
@@ -240,6 +311,75 @@ public static class AuditServiceCollectionExtensions
                 sp.GetRequiredService<IAuditOutbox>()));
         }
 
+        return services;
+    }
+
+    /// <summary>
+    /// Registers basic audit export service (CSV, JSON).
+    /// For Parquet support, use a specialized implementation with external dependencies.
+    /// </summary>
+    public static IServiceCollection AddAuditExporter(
+        this IServiceCollection services)
+    {
+        services.AddScoped<IAuditExporter, BasicAuditExporter>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers in-memory full-text search index for audit records.
+    /// Suitable for testing and small datasets. For production, use Elasticsearch or similar.
+    /// </summary>
+    public static IServiceCollection AddInMemoryAuditSearchIndex(
+        this IServiceCollection services)
+    {
+        services.AddSingleton<IAuditSearchIndex, InMemoryAuditSearchIndex>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers custom audit search index implementation.
+    /// </summary>
+    public static IServiceCollection AddAuditSearchIndex<TSearchIndex>(
+        this IServiceCollection services)
+        where TSearchIndex : class, IAuditSearchIndex
+    {
+        services.AddSingleton<IAuditSearchIndex, TSearchIndex>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers basic anomaly detection policy with built-in rules for:
+    /// - Bulk deletes (>50 records per entity)
+    /// - Multiple IPs per subject (>3 different IPs)
+    /// - Access after deletion
+    /// </summary>
+    public static IServiceCollection AddAuditAlertingPolicy(
+        this IServiceCollection services)
+    {
+        services.AddScoped(sp => new BasicAuditAlertingPolicy(sp.GetRequiredService<IAuditStore>()));
+        services.AddScoped<IAuditAlertingPolicy>(sp => sp.GetRequiredService<BasicAuditAlertingPolicy>());
+        return services;
+    }
+
+    /// <summary>
+    /// Registers custom audit alerting policy implementation.
+    /// </summary>
+    public static IServiceCollection AddAuditAlertingPolicy<TPolicy>(
+        this IServiceCollection services)
+        where TPolicy : class, IAuditAlertingPolicy
+    {
+        services.AddScoped<IAuditAlertingPolicy, TPolicy>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers anonymization workflow service (requires IAuditStore to be registered).
+    /// </summary>
+    public static IServiceCollection AddAnonymizationWorkflow<TWorkflow>(
+        this IServiceCollection services)
+        where TWorkflow : class, IAnonymizationWorkflow
+    {
+        services.AddScoped<IAnonymizationWorkflow, TWorkflow>();
         return services;
     }
 }

@@ -70,12 +70,14 @@ public sealed class JsonRedactionTests
         {
             Email = "secret@x.com",
             TaxId = "12345678900",
+            Token = "abcdef12345",
         }, Build(new JsonRedactionOptions { DefaultMode = JsonRedactionMode.Mask }));
 
         // Email overrides to None — appears verbatim
         json.Should().Contain("\"Email\":\"secret@x.com\"");
         // TaxId overrides to Omit
         json.Should().NotContain("TaxId");
+        json.Should().Contain("\"Token\":\"abc********\"");
     }
 
     [Fact]
@@ -116,19 +118,77 @@ public sealed class JsonRedactionTests
     }
 
     [Fact]
-    public void Mode_Mask_ReplacesNonStringSensitiveValuesWithPlaceholder()
+    public void Mode_Mask_ReplacesNonStringSensitiveValuesWithTypedPlaceholders()
     {
         var json = JsonSerializer.Serialize(new NumericSensitiveData
         {
             Score = 42,
+            Salary = 1234.56m,
+            BirthDate = new DateTime(1990, 5, 15),
+            IsActive = true,
         }, Build(new JsonRedactionOptions
         {
             DefaultMode = JsonRedactionMode.Mask,
             RedactedPlaceholder = "***",
+            NonStringRedactionMode = JsonNonStringRedactionMode.Placeholder,
         }));
 
-        json.Should().Contain("\"Score\":0");
+        json.Should().Contain("\"Score\":\"[NUMBER_REDACTED]\"");
+        json.Should().Contain("\"Salary\":\"[NUMBER_REDACTED]\"");
+        json.Should().Contain("\"BirthDate\":\"[DATE_REDACTED]\"");
+        json.Should().Contain("\"IsActive\":\"[BOOLEAN_REDACTED]\"");
         json.Should().NotContain("42");
+        json.Should().NotContain("1234.56");
+        json.Should().NotContain("1990-05-15");
+        json.Should().NotContain("true");
+    }
+
+    [Fact]
+    public void Mode_Mask_CanReplaceNonStringSensitiveValuesWithNull()
+    {
+        var json = JsonSerializer.Serialize(new NumericSensitiveData
+        {
+            Score = 42,
+            Salary = 1234.56m,
+            BirthDate = new DateTime(1990, 5, 15),
+            IsActive = true,
+        }, Build(new JsonRedactionOptions
+        {
+            DefaultMode = JsonRedactionMode.Mask,
+            NonStringRedactionMode = JsonNonStringRedactionMode.Null,
+        }));
+
+        json.Should().Contain("\"Score\":null");
+        json.Should().Contain("\"Salary\":null");
+        json.Should().Contain("\"BirthDate\":null");
+        json.Should().Contain("\"IsActive\":null");
+        json.Should().NotContain("42");
+        json.Should().NotContain("1234.56");
+        json.Should().NotContain("1990-05-15");
+        json.Should().NotContain("true");
+    }
+
+    [Fact]
+    public void Mode_Mask_CanOmitNonStringSensitiveValues()
+    {
+        var json = JsonSerializer.Serialize(new NumericSensitiveData
+        {
+            Score = 42,
+            Salary = 1234.56m,
+            BirthDate = new DateTime(1990, 5, 15),
+            IsActive = true,
+            PublicCount = 7,
+        }, Build(new JsonRedactionOptions
+        {
+            DefaultMode = JsonRedactionMode.Mask,
+            NonStringRedactionMode = JsonNonStringRedactionMode.Omit,
+        }));
+
+        json.Should().NotContain("Score");
+        json.Should().NotContain("Salary");
+        json.Should().NotContain("BirthDate");
+        json.Should().NotContain("IsActive");
+        json.Should().Contain("\"PublicCount\":7");
     }
 
     [Fact]
@@ -189,6 +249,63 @@ public sealed class JsonRedactionTests
 
         json.Should().Contain("\"Payload\":null");
         json.Should().NotContain("secret");
+    }
+
+    [Fact]
+    public void Mode_Mask_ReplacesCollectionsWithNullByDefault()
+    {
+        var json = JsonSerializer.Serialize(new CollectionSensitiveData
+        {
+            EmailAddresses = ["alice@example.com", "bob@example.com"],
+            Tokens = ["tok_12345", "tok_67890"],
+            EmptyValues = [],
+        }, Build());
+
+        json.Should().Contain("\"EmailAddresses\":null");
+        json.Should().Contain("\"Tokens\":null");
+        json.Should().Contain("\"EmptyValues\":null");
+        json.Should().NotContain("alice@example.com");
+        json.Should().NotContain("tok_12345");
+    }
+
+    [Fact]
+    public void Mode_Mask_CanRedactCollectionsElementByElementWithPlaceholderMode()
+    {
+        var json = JsonSerializer.Serialize(new CollectionSensitiveData
+        {
+            EmailAddresses = ["alice@example.com", "bob@example.com"],
+            Tokens = ["tok_12345", "tok_67890"],
+            EmptyValues = [],
+        }, Build(new JsonRedactionOptions
+        {
+            NonStringRedactionMode = JsonNonStringRedactionMode.Placeholder,
+        }));
+
+        json.Should().Contain("\"EmailAddresses\":[\"a****@example.com\",\"b**@example.com\"]");
+        json.Should().Contain("\"Tokens\":[\"t********\",\"t********\"]");
+        json.Should().Contain("\"EmptyValues\":[]");
+        json.Should().NotContain("alice@example.com");
+        json.Should().NotContain("tok_12345");
+    }
+
+    [Fact]
+    public void Mode_Redacted_RedactsCollectionsWithoutDroppingCount()
+    {
+        var json = JsonSerializer.Serialize(new CollectionSensitiveData
+        {
+            EmailAddresses = ["alice@example.com", "bob@example.com"],
+            Tokens = ["tok_12345"],
+        }, Build(new JsonRedactionOptions
+        {
+            DefaultMode = JsonRedactionMode.Redacted,
+            RedactedPlaceholder = "***",
+            NonStringRedactionMode = JsonNonStringRedactionMode.Placeholder,
+        }));
+
+        json.Should().Contain("\"EmailAddresses\":[\"***\",\"***\"]");
+        json.Should().Contain("\"Tokens\":[\"***\"]");
+        json.Should().NotContain("alice@example.com");
+        json.Should().NotContain("tok_12345");
     }
 
     [Fact]
@@ -353,6 +470,81 @@ public sealed class JsonRedactionTests
         json.Should().Contain("\"Name\":\"A****\"");
     }
 
+    [Fact]
+    public void DictionaryValues_AreUntouched_WhenDictionaryPropertyIsNotAnnotated()
+    {
+        var json = JsonSerializer.Serialize(new DynamicPayload
+        {
+            Metadata = new Dictionary<string, object?>
+            {
+                ["sellerEmail"] = "seller@example.com",
+                ["customerEmail"] = "customer@example.com",
+                ["publicNote"] = "hello",
+            },
+        }, Build());
+
+        json.Should().Contain("seller@example.com");
+        json.Should().Contain("customer@example.com");
+        json.Should().Contain("hello");
+    }
+
+    [Fact]
+    public void DictionaryValues_AreProtected_WhenDictionaryPropertyIsAnnotated_DefaultNull()
+    {
+        var json = JsonSerializer.Serialize(new SensitiveDynamicPayload
+        {
+            Metadata = new Dictionary<string, object?>
+            {
+                ["customerEmail"] = "customer@example.com",
+                ["salary"] = 25000m,
+            },
+        }, Build());
+
+        json.Should().Contain("\"Metadata\":null");
+        json.Should().NotContain("customer@example.com");
+        json.Should().NotContain("25000");
+    }
+
+    [Fact]
+    public void DictionaryValues_AreProtected_WhenDictionaryPropertyIsAnnotated_PlaceholderMode()
+    {
+        var json = JsonSerializer.Serialize(new SensitiveDynamicPayload
+        {
+            Metadata = new Dictionary<string, object?>
+            {
+                ["customerEmail"] = "customer@example.com",
+                ["salary"] = 25000m,
+            },
+        }, Build(new JsonRedactionOptions
+        {
+            NonStringRedactionMode = JsonNonStringRedactionMode.Placeholder,
+        }));
+
+        json.Should().Contain("\"Metadata\":[\"[REDACTED]\",\"[REDACTED]\"]");
+        json.Should().NotContain("customer@example.com");
+        json.Should().NotContain("25000");
+    }
+
+    [Fact]
+    public void CollectionOfObjects_UsesElementAnnotations_WhenCollectionItselfIsNotAnnotated()
+    {
+        var json = JsonSerializer.Serialize(new ContactDirectory
+        {
+            Contacts =
+            [
+                new ContactEntry { Email = "alice@example.com", DisplayName = "Alice Example" },
+                new ContactEntry { Email = "bob@example.com", DisplayName = "Bob Example" },
+            ],
+        }, Build());
+
+        json.Should().Contain("\"Contacts\":[");
+        json.Should().Contain("\"Email\":\"a****@example.com\"");
+        json.Should().Contain("\"Email\":\"b**@example.com\"");
+        json.Should().Contain("\"DisplayName\":\"Alice Example\"");
+        json.Should().NotContain("alice@example.com");
+        json.Should().NotContain("bob@example.com");
+    }
+
     public class Customer
     {
         public int Id { get; set; }
@@ -375,6 +567,10 @@ public sealed class JsonRedactionTests
         [SensitiveData(Category = SensitiveDataCategory.Other)]
         [JsonRedaction(JsonRedactionMode.Omit)]
         public string TaxId { get; set; } = string.Empty;
+
+        [SensitiveData(Category = SensitiveDataCategory.Other)]
+        [JsonRedaction(RedactionMode = JsonRedactionMode.Mask, PreservePrefixLength = 3)]
+        public string Token { get; set; } = string.Empty;
     }
 
     public class ExtendedCustomer
@@ -402,6 +598,17 @@ public sealed class JsonRedactionTests
     {
         [SensitiveData(Category = SensitiveDataCategory.Other)]
         public int Score { get; set; }
+
+        [SensitiveData(Category = SensitiveDataCategory.Financial)]
+        public decimal Salary { get; set; }
+
+        [PersonalData(Category = DataCategory.Identification)]
+        public DateTime BirthDate { get; set; }
+
+        [SensitiveData(Category = SensitiveDataCategory.Health)]
+        public bool IsActive { get; set; }
+
+        public int PublicCount { get; set; }
     }
 
     public class WriteOnlySensitiveData
@@ -433,6 +640,18 @@ public sealed class JsonRedactionTests
     }
 
     public sealed record Payload(string Value);
+
+    public class CollectionSensitiveData
+    {
+        [PersonalData(Category = DataCategory.Contact)]
+        public List<string> EmailAddresses { get; set; } = [];
+
+        [SensitiveData(Category = SensitiveDataCategory.Financial)]
+        public string[] Tokens { get; set; } = [];
+
+        [PersonalData(Category = DataCategory.Other)]
+        public List<string> EmptyValues { get; set; } = [];
+    }
 
     public class OutputAttributeCustomer
     {
@@ -466,5 +685,29 @@ public sealed class JsonRedactionTests
 
         [PersonalData(Category = DataCategory.Identification)]
         public string Name { get; set; } = string.Empty;
+    }
+
+    public class ContactDirectory
+    {
+        public List<ContactEntry> Contacts { get; set; } = [];
+    }
+
+    public class ContactEntry
+    {
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = string.Empty;
+
+        public string DisplayName { get; set; } = string.Empty;
+    }
+
+    public class DynamicPayload
+    {
+        public Dictionary<string, object?> Metadata { get; set; } = [];
+    }
+
+    public class SensitiveDynamicPayload
+    {
+        [SensitiveData(Category = SensitiveDataCategory.Other)]
+        public Dictionary<string, object?> Metadata { get; set; } = [];
     }
 }

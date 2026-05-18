@@ -2,12 +2,15 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using SensitiveFlow.Core.Attributes;
 using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
 using SensitiveFlow.Core.Profiles;
 using SensitiveFlow.Core.Reflection;
+using SensitiveFlow.EFCore.Context;
 
 namespace SensitiveFlow.EFCore.Interceptors;
 
@@ -16,25 +19,52 @@ namespace SensitiveFlow.EFCore.Interceptors;
 /// any entity property decorated with <see cref="PersonalDataAttribute"/> or
 /// <see cref="SensitiveDataAttribute"/> when changes are saved.
 /// </summary>
+/// <remarks>
+/// <b>IMPORTANT:</b> Always use <c>DbContext.SaveChangesAsync</c> instead of <c>SaveChanges</c> when using
+/// this interceptor in ASP.NET Core or any async context. The sync overrides block the thread and can cause
+/// deadlocks under high concurrency due to the async I/O required for audit record flushing.
+/// Only use sync methods in console apps, Windows services, or offline batch processing.
+/// </remarks>
 public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
 {
     private readonly IAuditStore _auditStore;
-    private readonly IAuditContext _auditContext;
-    private readonly IPseudonymizer? _pseudonymizer;
+    private readonly IAuditContext? _fallbackAuditContext;
+    private readonly IPseudonymizer? _fallbackPseudonymizer;
     private readonly ConditionalWeakTable<DbContext, PendingAuditRecords> _pendingRecords = new();
 
     /// <summary>
     /// Initializes a new instance of <see cref="SensitiveDataAuditInterceptor"/>.
     /// </summary>
+    /// <remarks>
+    /// The interceptor is designed to be registered as <b>singleton</b>. <see cref="IAuditStore"/>
+    /// is singleton by design. <see cref="IAuditContext"/> and <see cref="IPseudonymizer"/> are
+    /// resolved per <c>SaveChanges</c> call from the active <see cref="DbContext"/>'s service
+    /// provider, so request-scoped implementations (e.g. <c>HttpAuditContext</c>) flow through
+    /// correctly even though the interceptor itself is shared. The ctor-supplied instances are
+    /// kept only as fallbacks for tests or non-DI scenarios.
+    /// </remarks>
     public SensitiveDataAuditInterceptor(
         IAuditStore auditStore,
-        IAuditContext auditContext,
+        IAuditContext? auditContext = null,
         IPseudonymizer? pseudonymizer = null)
     {
         _auditStore = auditStore;
-        _auditContext = auditContext;
-        _pseudonymizer = pseudonymizer;
+        _fallbackAuditContext = auditContext;
+        _fallbackPseudonymizer = pseudonymizer;
     }
+
+    private IAuditContext ResolveAuditContext(DbContext context)
+        => GetAppServiceProvider(context)?.GetService<IAuditContext>()
+            ?? _fallbackAuditContext
+            ?? NullAuditContext.Instance;
+
+    private IPseudonymizer? ResolvePseudonymizer(DbContext context)
+        => GetAppServiceProvider(context)?.GetService<IPseudonymizer>() ?? _fallbackPseudonymizer;
+
+    private static IServiceProvider? GetAppServiceProvider(DbContext context)
+        => context.GetService<IDbContextOptions>()
+            .FindExtension<CoreOptionsExtension>()?
+            .ApplicationServiceProvider;
 
     /// <inheritdoc />
     public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -129,6 +159,8 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
 
     private void CaptureAuditRecords(DbContext context)
     {
+        context.ChangeTracker.DetectChanges();
+
         // Filter by entity state AND by whether the type has any sensitive properties
         // before materializing, so non-sensitive entities never allocate a list entry.
         var entries = context.ChangeTracker.Entries()
@@ -137,8 +169,10 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
             .ToList();
 
         var timestamp = DateTimeOffset.UtcNow;
-        var actorId = _auditContext.ActorId;
-        var ipToken = _auditContext.IpAddressToken;
+        var auditContext = ResolveAuditContext(context);
+        var pseudonymizer = ResolvePseudonymizer(context);
+        var actorId = auditContext.ActorId;
+        var ipToken = auditContext.IpAddressToken;
 
         foreach (var entry in entries)
         {
@@ -146,15 +180,11 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
             var sensitiveProperties = SensitiveMemberCache.GetSensitiveProperties(entityType);
             var entityName = entityType.Name;
             var operation = MapOperation(entry.State);
-            var dataSubjectId = ResolveDataSubjectId(entry.Entity);
+            var dataSubjectId = ResolveDataSubjectId(entry, context);
 
             foreach (var property in sensitiveProperties)
             {
                 var auditAction = ResolveAuditAction(property);
-                if (auditAction == OutputRedactionAction.Omit)
-                {
-                    continue;
-                }
 
                 if (entry.State == EntityState.Modified)
                 {
@@ -174,7 +204,7 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
                     Timestamp = timestamp,
                     ActorId = actorId,
                     IpAddressToken = ipToken,
-                    Details = BuildAuditDetails(entry.Entity, property, auditAction)
+                    Details = BuildAuditDetails(entry.Entity, property, auditAction, pseudonymizer)
                 };
 
                 var pending = _pendingRecords.GetOrCreateValue(context);
@@ -183,7 +213,10 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
     }
 
-    private string? BuildAuditDetails(object entity, System.Reflection.PropertyInfo property, OutputRedactionAction action)
+    private const string NullValueMarker = "[NULL]";
+    private const string PseudonymizerUnavailableMarker = "[PSEUDONYMIZER_UNAVAILABLE]";
+
+    private static string? BuildAuditDetails(object entity, System.Reflection.PropertyInfo property, OutputRedactionAction action, IPseudonymizer? pseudonymizer)
     {
         if (action == OutputRedactionAction.None)
         {
@@ -191,11 +224,21 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
 
         var value = property.CanRead ? property.GetValue(entity) : null;
+        var text = value?.ToString();
+
+        // Distinguish "value was null/empty" from "redaction produced an empty/missing result".
+        // Without this, a null DB column and a misconfigured pseudonymizer both showed [REDACTED],
+        // which makes diagnosing wiring problems painful.
+        if (string.IsNullOrEmpty(text))
+        {
+            return $"Audit redaction action: {action}; value: {NullValueMarker}.";
+        }
+
         var protectedValue = action switch
         {
             OutputRedactionAction.Redact => SensitiveFlowDefaults.RedactedPlaceholder,
-            OutputRedactionAction.Mask => MaskValue(value, property.Name),
-            OutputRedactionAction.Pseudonymize => PseudonymizeValue(value),
+            OutputRedactionAction.Mask => MaskValue(text, property.Name),
+            OutputRedactionAction.Pseudonymize => PseudonymizeValue(text, pseudonymizer),
             _ => null,
         };
 
@@ -204,33 +247,19 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
             : $"Audit redaction action: {action}; value: {protectedValue}.";
     }
 
-    private string PseudonymizeValue(object? value)
+    private static string PseudonymizeValue(string text, IPseudonymizer? pseudonymizer)
     {
-        var text = value?.ToString();
-        if (string.IsNullOrEmpty(text) || _pseudonymizer is null)
+        if (pseudonymizer is null)
         {
-            return SensitiveFlowDefaults.RedactedPlaceholder;
+            // Surfaces a config problem (no IPseudonymizer registered) instead of masquerading as a redacted value.
+            return PseudonymizerUnavailableMarker;
         }
 
-        return _pseudonymizer.Pseudonymize(text);
+        return pseudonymizer.Pseudonymize(text);
     }
 
-    private static OutputRedactionAction ResolveAuditAction(System.Reflection.PropertyInfo property)
+    private static string MaskValue(string text, string propertyName)
     {
-        var contextual = property.GetCustomAttributes(typeof(RedactionAttribute), inherit: true)
-            .OfType<RedactionAttribute>()
-            .FirstOrDefault();
-        return contextual?.ForContext(RedactionContext.Audit) ?? OutputRedactionAction.None;
-    }
-
-    private static string MaskValue(object? value, string propertyName)
-    {
-        var text = value?.ToString();
-        if (string.IsNullOrEmpty(text))
-        {
-            return string.Empty;
-        }
-
         if (propertyName.Contains("Email", StringComparison.OrdinalIgnoreCase))
         {
             var at = text.IndexOf('@', StringComparison.Ordinal);
@@ -240,6 +269,14 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
 
         return GenericMask(text);
+    }
+
+    private static OutputRedactionAction ResolveAuditAction(System.Reflection.PropertyInfo property)
+    {
+        var contextual = property.GetCustomAttributes(typeof(RedactionAttribute), inherit: true)
+            .OfType<RedactionAttribute>()
+            .FirstOrDefault();
+        return contextual?.ForContext(RedactionContext.Audit) ?? OutputRedactionAction.None;
     }
 
     private static string GenericMask(string text)
@@ -289,24 +326,48 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         _                    => AuditOperation.Access,
     };
 
-    private static string ResolveDataSubjectId(object entity)
+    private static string ResolveDataSubjectId(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, DbContext context)
     {
-        // The previous implementation also fell back to a property called "Id". That
-        // turned out to be unsafe: EF-managed auto-increment keys can be assigned by the
-        // provider (e.g. InMemory) before the interceptor runs, so the audit row would be
-        // tagged with whatever the database happened to allocate — a value that has no
-        // meaning to the data subject the row is supposed to be about. We now require
-        // a property explicitly named DataSubjectId (or UserId as a legacy alias).
+        var entity = entry.Entity;
         var type = entity.GetType();
-        var prop = type.GetProperty("DataSubjectId") ?? type.GetProperty("UserId");
+
+        // First, check for CompositeDataSubjectId attribute
+        var compositeAttr = type.GetCustomAttributes(typeof(CompositeDataSubjectIdAttribute), inherit: true)
+            .OfType<CompositeDataSubjectIdAttribute>()
+            .FirstOrDefault();
+
+        if (compositeAttr is not null)
+        {
+            return ResolveCompositeDataSubjectId(entity, type, compositeAttr);
+        }
+
+        // Then: a property carrying [DataSubjectId]
+        var prop = SensitiveMemberCache.GetDataSubjectIdProperty(type)
+                   ?? type.GetProperty("DataSubjectId")
+                   ?? type.GetProperty("UserId");
 
         if (prop is null)
         {
+            // Owned EF types inherit the data subject from their owner — the audit trail
+            // for a customer's owned profile correlates to the customer, not to a phantom
+            // subject on the profile itself.
+            if (entry.Metadata.IsOwned())
+            {
+                var ownerEntry = FindOwnerEntry(entry, context);
+                if (ownerEntry is not null)
+                {
+                    return ResolveDataSubjectId(ownerEntry, context);
+                }
+            }
+
             throw new InvalidOperationException(
-                $"Entity '{type.Name}' has no 'DataSubjectId' (or 'UserId') property. " +
-                "Add a stable subject identifier so the audit trail can correlate rows reliably; " +
-                "the database-generated 'Id' is not used because it is not under the application's control at SaveChanges time.");
+                $"Entity '{type.Name}' has no data subject identifier. Mark the relevant property with " +
+                "[DataSubjectId], name it 'DataSubjectId' (or legacy 'UserId'), or declare " +
+                "[CompositeDataSubjectId(...)] on the class. The database-generated 'Id' is not used " +
+                "automatically because it is not under the application's control at SaveChanges time.");
         }
+
+        ValidateDataSubjectIdType(prop, type);
 
         var value = prop.GetValue(entity)?.ToString();
         if (string.IsNullOrEmpty(value))
@@ -317,6 +378,100 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         }
 
         return value;
+    }
+
+    private static Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry? FindOwnerEntry(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry ownedEntry, DbContext context)
+    {
+        var ownership = ownedEntry.Metadata.FindOwnership();
+        if (ownership is null)
+        {
+            return null;
+        }
+
+        var principalClrType = ownership.PrincipalEntityType.ClrType;
+        var ownedInstance = ownedEntry.Entity;
+
+        foreach (var candidate in context.ChangeTracker.Entries())
+        {
+            if (!principalClrType.IsInstanceOfType(candidate.Entity))
+            {
+                continue;
+            }
+
+            foreach (var nav in candidate.Navigations)
+            {
+                var navValue = nav.CurrentValue;
+                if (navValue is null)
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(navValue, ownedInstance))
+                {
+                    return candidate;
+                }
+
+                if (navValue is System.Collections.IEnumerable items)
+                {
+                    foreach (var item in items)
+                    {
+                        if (ReferenceEquals(item, ownedInstance))
+                        {
+                            return candidate;
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string ResolveCompositeDataSubjectId(object entity, Type type, CompositeDataSubjectIdAttribute attr)
+    {
+        var values = new List<string>();
+
+        foreach (var propertyName in attr.PropertyNames)
+        {
+            var prop = type.GetProperty(propertyName);
+            if (prop is null)
+            {
+                throw new InvalidOperationException(
+                    $"Entity '{type.Name}' declares [CompositeDataSubjectId] with property '{propertyName}', but no such property exists.");
+            }
+
+            var value = prop.GetValue(entity)?.ToString();
+            if (string.IsNullOrEmpty(value))
+            {
+                throw new InvalidOperationException(
+                    $"Entity '{type.Name}' declares [CompositeDataSubjectId] with property '{propertyName}', but its value is null or empty at SaveChanges time. " +
+                    "All composite key properties must have values before persisting.");
+            }
+
+            values.Add($"{propertyName}:{value}");
+        }
+
+        return string.Join(";", values);
+    }
+
+    private static void ValidateDataSubjectIdType(System.Reflection.PropertyInfo prop, Type entityType)
+    {
+        var propType = prop.PropertyType;
+
+        // Allow string and Guid (or Guid?)
+        var isString = propType == typeof(string);
+        var isGuid = propType == typeof(Guid);
+        var isNullableGuid = propType == typeof(Guid?);
+
+        if (!isString && !isGuid && !isNullableGuid)
+        {
+            throw new InvalidOperationException(
+                $"Entity '{entityType.Name}' property '{prop.Name}' has type '{propType.Name}'. " +
+                "DataSubjectId must be 'string' or 'Guid' to ensure stable, globally unique identifiers. " +
+                "Auto-increment integers and other types can lead to ID collisions after recycle. " +
+                "For non-string types, wrap in a Guid or convert to a stable string format (e.g., public string DataSubjectId => UserId.ToString(\"X\")).");
+        }
     }
 
     private sealed class PendingAuditRecords

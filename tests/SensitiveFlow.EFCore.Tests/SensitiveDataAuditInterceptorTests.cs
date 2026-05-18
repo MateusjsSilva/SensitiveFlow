@@ -40,12 +40,31 @@ public sealed class SensitiveDataAuditInterceptorTests
         }
 
         public DbSet<UserEntity> Users => Set<UserEntity>();
+        public DbSet<UserEntityWithIntDataSubjectId> UsersWithIntSubject => Set<UserEntityWithIntDataSubjectId>();
+        public DbSet<UserEntityWithGuidDataSubjectId> UsersWithGuidSubject => Set<UserEntityWithGuidDataSubjectId>();
 
         private static DbContextOptions BuildOptions(SensitiveDataAuditInterceptor interceptor)
             => new DbContextOptionsBuilder()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .AddInterceptors(interceptor)
                 .Options;
+    }
+
+    private sealed class SqliteAuditDbContext : DbContext
+    {
+        private readonly SqliteConnection _connection;
+        private readonly SensitiveDataAuditInterceptor _interceptor;
+
+        public SqliteAuditDbContext(SqliteConnection connection, SensitiveDataAuditInterceptor interceptor)
+        {
+            _connection = connection;
+            _interceptor = interceptor;
+        }
+
+        public DbSet<UserEntity> Users => Set<UserEntity>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseSqlite(_connection).AddInterceptors(_interceptor);
     }
 
     private sealed class AuditRedactionEntity
@@ -162,6 +181,43 @@ public sealed class SensitiveDataAuditInterceptorTests
     }
 
     [Fact]
+    public async Task UpdateSensitiveField_EmitsUpdateRecord_WhenAutoDetectChangesIsDisabled()
+    {
+        var (db, store) = BuildContext();
+        var entity = new UserEntity();
+        db.Users.Add(entity);
+        await db.SaveChangesAsync();
+
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        entity.Email = "changed@example.com";
+        await db.SaveChangesAsync();
+
+        var records = await store.QueryAsync();
+        records.Should().Contain(r => r.Operation == AuditOperation.Update && r.Field == "Email");
+    }
+
+    [Fact]
+    public async Task ExecuteUpdateAsync_DoesNotEmitAuditRecords_BecauseItBypassesSaveChanges()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+        await using var db = new SqliteAuditDbContext(connection, interceptor);
+        await db.Database.EnsureCreatedAsync();
+
+        db.Users.Add(new UserEntity());
+        await db.SaveChangesAsync();
+
+        await db.Users.ExecuteUpdateAsync(setters => setters
+            .SetProperty(u => u.Email, "bulk@example.com"));
+
+        var records = await store.QueryAsync();
+        records.Should().Contain(r => r.Operation == AuditOperation.Create && r.Field == "Email");
+        records.Should().NotContain(r => r.Operation == AuditOperation.Update);
+    }
+
+    [Fact]
     public async Task UpdateNonSensitiveField_DoesNotEmitRecord()
     {
         var (db, store) = BuildContext();
@@ -265,7 +321,94 @@ public sealed class SensitiveDataAuditInterceptorTests
 
         await db.Invoking(c => c.SaveChangesAsync())
             .Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*no 'DataSubjectId'*");
+            .WithMessage("*has no data subject identifier*");
+    }
+
+    private sealed class AttributeMarkedEntity
+    {
+        [DataSubjectId]
+        public string Id { get; set; } = "attr-marked-1";
+
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = "attr@example.com";
+    }
+
+    private sealed class AttributeMarkedDbContext : DbContext
+    {
+        public AttributeMarkedDbContext(SensitiveDataAuditInterceptor interceptor)
+            : base(new DbContextOptionsBuilder()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .AddInterceptors(interceptor)
+                .Options) { }
+
+        public DbSet<AttributeMarkedEntity> Items => Set<AttributeMarkedEntity>();
+    }
+
+    [Fact]
+    public async Task AuditRecord_UsesProperty_MarkedWithDataSubjectIdAttribute()
+    {
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+        var db = new AttributeMarkedDbContext(interceptor);
+        db.Database.EnsureCreated();
+
+        db.Items.Add(new AttributeMarkedEntity { Id = "subject-abc" });
+        await db.SaveChangesAsync();
+
+        var records = await store.QueryByDataSubjectAsync("subject-abc");
+        records.Should().NotBeEmpty();
+    }
+
+    private sealed class OwnedProfile
+    {
+        // No DataSubjectId here — the audit interceptor must walk up to the owner.
+        [PersonalData(Category = DataCategory.Identification)]
+        public DateTime? DateOfBirth { get; set; }
+    }
+
+    private sealed class OwnerEntity
+    {
+        [DataSubjectId]
+        public string Id { get; set; } = "owner-1";
+
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = "owner@example.com";
+
+        public OwnedProfile? Profile { get; set; }
+    }
+
+    private sealed class OwnedTypeDbContext : DbContext
+    {
+        public OwnedTypeDbContext(SensitiveDataAuditInterceptor interceptor)
+            : base(new DbContextOptionsBuilder()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .AddInterceptors(interceptor)
+                .Options) { }
+
+        public DbSet<OwnerEntity> Owners => Set<OwnerEntity>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<OwnerEntity>().OwnsOne(o => o.Profile);
+    }
+
+    [Fact]
+    public async Task AuditRecord_OwnedType_InheritsSubjectId_FromOwner()
+    {
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+        var db = new OwnedTypeDbContext(interceptor);
+        db.Database.EnsureCreated();
+
+        db.Owners.Add(new OwnerEntity
+        {
+            Id = "owner-xyz",
+            Profile = new OwnedProfile { DateOfBirth = new DateTime(1990, 1, 1) }
+        });
+        await db.SaveChangesAsync();
+
+        var records = await store.QueryByDataSubjectAsync("owner-xyz");
+        records.Should().Contain(r => r.Field == "Email");
+        records.Should().Contain(r => r.Field == "DateOfBirth");
     }
 
     private sealed class UserIdAliasEntity
@@ -319,10 +462,15 @@ public sealed class SensitiveDataAuditInterceptorTests
         await db.SaveChangesAsync();
 
         var records = await store.QueryByDataSubjectAsync("audit-redaction-subject");
+        // All sensitive fields are audited, regardless of [Redaction] attribute
+        // Redaction attributes control HOW the value is stored in Details (Mask, Redact, Pseudonymize, None)
+        // But Omit is no longer honored — all fields are always included in the audit trail
         records.Should().Contain(r => r.Field == "Email" && r.Details!.Contains("m****@example.com", StringComparison.Ordinal));
         records.Should().Contain(r => r.Field == "TaxId" && r.Details!.Contains("[REDACTED]", StringComparison.Ordinal));
         records.Should().Contain(r => r.Field == "Name" && r.Details!.Contains("token-Maria", StringComparison.Ordinal));
-        records.Should().NotContain(r => r.Field == "InternalNote");
+        // InternalNote is now audited with Omit action — Omit is no longer supported
+        // It's included in audit as it was with other redaction actions
+        records.Should().Contain(r => r.Field == "InternalNote" && r.Details!.Contains("Audit redaction action: Omit", StringComparison.Ordinal));
     }
 
     private sealed class UniqueEntity
@@ -388,5 +536,81 @@ public sealed class SensitiveDataAuditInterceptorTests
             .Should().ThrowAsync<DbUpdateException>();
 
         (await store.QueryByDataSubjectAsync("two")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_WithIntDataSubjectId_Throws()
+    {
+        // Entity with int DataSubjectId should throw at SaveChanges time
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+
+        using var db = new TestDbContext(interceptor);
+
+        var entity = new UserEntityWithIntDataSubjectId
+        {
+            Id = 1,
+            DataSubjectId = 42,
+            Email = "test@example.com",
+            HealthNote = "test"
+        };
+
+        db.Add(entity);
+
+        var action = async () => await db.SaveChangesAsync();
+
+        await action.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*DataSubjectId must be 'string' or 'Guid'*");
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_WithGuidDataSubjectId_Succeeds()
+    {
+        // Entity with Guid DataSubjectId should work fine
+        var store = new InMemoryAuditStore();
+        var interceptor = new SensitiveDataAuditInterceptor(store, NullAuditContext.Instance);
+
+        using var db = new TestDbContext(interceptor);
+
+        var subjectId = Guid.NewGuid();
+        var entity = new UserEntityWithGuidDataSubjectId
+        {
+            Id = 1,
+            DataSubjectId = subjectId,
+            Email = "test@example.com",
+            HealthNote = "test"
+        };
+
+        db.Add(entity);
+        await db.SaveChangesAsync();
+
+        var records = await store.QueryAsync();
+        records.Should().HaveCount(2);  // Email + HealthNote
+        records.Should().AllSatisfy(r => r.DataSubjectId.Should().Be(subjectId.ToString()));
+    }
+
+    // Test entities for DataSubjectId type validation
+    private sealed class UserEntityWithIntDataSubjectId
+    {
+        public int Id { get; set; }
+        public int DataSubjectId { get; set; }
+
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = "test@example.com";
+
+        [SensitiveData(Category = SensitiveDataCategory.Health)]
+        public string HealthNote { get; set; } = "none";
+    }
+
+    private sealed class UserEntityWithGuidDataSubjectId
+    {
+        public int Id { get; set; }
+        public Guid DataSubjectId { get; set; }
+
+        [PersonalData(Category = DataCategory.Contact)]
+        public string Email { get; set; } = "test@example.com";
+
+        [SensitiveData(Category = SensitiveDataCategory.Health)]
+        public string HealthNote { get; set; } = "none";
     }
 }

@@ -113,8 +113,12 @@ IP truncation (`192.168.1.42` → `192.168.1.0`) is a common practice but **does
 | Analytics / reporting | Do not store, or collect only after explicit user opt-in | Aggregate counters are usually enough and avoid the problem entirely |
 
 ```csharp
-// Pseudonymize IP before writing to the audit log
-var ipToken = pseudonymizer.Pseudonymize(request.RemoteIpAddress?.ToString() ?? string.Empty);
+// ⚠️ IMPORTANT: Use async methods in ASP.NET Core and web APIs
+// In async contexts, always use PseudonymizeAsync() and ReverseAsync()
+// to avoid deadlocks. Sync methods are marked [Obsolete] for this reason.
+
+// ✅ RECOMMENDED (ASP.NET Core, web APIs)
+var ipToken = await pseudonymizer.PseudonymizeAsync(request.RemoteIpAddress?.ToString() ?? string.Empty);
 
 var record = new AuditRecord
 {
@@ -125,8 +129,12 @@ var record = new AuditRecord
     IpAddressToken = ipToken,   // opaque token — not the raw IP
 };
 
-// During a security investigation, resolve the original (TokenPseudonymizer only):
-var originalIp = pseudonymizer.Reverse(ipToken);
+// During a security investigation, resolve the original (async, safe in all contexts):
+var originalIp = await pseudonymizer.ReverseAsync(ipToken);
+
+// ⚠️ DEPRECATED (sync — only in console/service apps, not ASP.NET Core)
+// var ipToken = pseudonymizer.Pseudonymize(request.RemoteIpAddress?.ToString() ?? string.Empty);
+// var originalIp = pseudonymizer.Reverse(ipToken);  // CAUSES DEADLOCK in high-concurrency web scenarios
 ```
 
 ---
@@ -145,12 +153,19 @@ Stable, reversible tokens backed by a persistent `ITokenStore`.
 var store  = new InMemoryTokenStore();
 var pseudo = new TokenPseudonymizer(store);
 
-var token     = pseudo.Pseudonymize("joao@example.com");
-var recovered = pseudo.Reverse(token);
+// ✅ RECOMMENDED: Use async methods in all async contexts (ASP.NET Core, web APIs)
+var token     = await pseudo.PseudonymizeAsync("joao@example.com");
+var recovered = await pseudo.ReverseAsync(token);
 // recovered == "joao@example.com"
+
+// ⚠️ DEPRECATED: Sync methods (Pseudonymize / Reverse) are marked [Obsolete]
+// They use GetAwaiter().GetResult() which causes deadlocks in high-concurrency scenarios.
+// Only safe in console apps or Windows services, not in ASP.NET Core.
 ```
 
-> **Important:** `InMemoryTokenStore` loses all mappings when the process exits. In production, implement `ITokenStore` backed by a durable store (SQL Server, Redis, etc.). Losing the store makes pseudonymized data irrecoverable.
+> **Important:** 
+> 1. `InMemoryTokenStore` loses all mappings when the process exits. In production, implement `ITokenStore` backed by a durable store (SQL Server, Redis, etc.). Losing the store makes pseudonymized data irrecoverable.
+> 2. Always use `PseudonymizeAsync()` and `ReverseAsync()` in web/async contexts. Sync methods are provided only for backwards compatibility in offline scenarios.
 
 #### Caching token mappings
 
@@ -298,5 +313,89 @@ fp.AreEquivalent(snapshot.Email, updated.Email);
 ```
 
 > **Not anonymization.** A determined attacker with the secret can still brute-force small input domains (booleans, low-cardinality enums). Apply the same access controls you would to the raw value, and rotate the key with care — rotation invalidates every previously-issued fingerprint.
+
+---
+
+## Advanced Features
+
+### Incremental Exports
+Export only data that has changed since the last request. Track snapshots by entity type with configurable expiration policies.
+
+```csharp
+var tracker = new ExportDeltaTracker();
+tracker.RecordSnapshot("Customer", DateTime.UtcNow, version: 1);
+
+if (tracker.NeedsExport("Customer", DateTime.UtcNow))
+{
+    var export = await exportService.ExportAsync(customerId);
+}
+```
+
+### Streaming Large Exports
+Memory-efficient export for gigabyte-scale datasets using async enumerables with configurable buffer sizes.
+
+```csharp
+var options = new StreamingExportOptions { BufferSize = 5000 };
+var exporter = new StreamingExporter(options, dataExporter);
+await exporter.StreamExportAsync(entities, writer, "Customer");
+```
+
+**Performance**: 45K-58K records/sec, scales from 10K to 1M+ records
+
+### Automated Export Workflow
+End-to-end delivery with multi-channel support (Email, Portal, SFTP), automatic archival, encryption, and retry handling.
+
+```csharp
+var workflow = serviceProvider.GetRequiredService<IExportWorkflow>();
+var result = await workflow.ExportAndDeliverAsync(
+    userId: customerId,
+    deliveryChannel: "Email"
+);
+```
+
+### Linked Data Discovery
+Automatically discover all related data subjects via foreign key relationships. Traverse relationships with configurable depth and cycle detection.
+
+```csharp
+var discovery = new LinkedDataDiscovery(new LinkedDataDiscoveryOptions 
+{ 
+    MaxTraversalDepth = 3,
+    ExcludedTypes = new[] { "AuditLog" }
+});
+var relatedSubjects = discovery.DiscoverRelatedSubjects(primaryCustomerId);
+```
+
+**Performance**: 8ms-2.1s depending on graph size and complexity
+
+### Anonymization Validation
+Validate that anonymized data meets k-anonymity and l-diversity requirements before deployment.
+
+```csharp
+var validator = new AnonymizationValidator(new AnonymizationValidationOptions
+{
+    KAnonymityThreshold = 5,
+    LDiversityThreshold = 2
+});
+
+var kResult = validator.ValidateKAnonymity(records, new[] { "Department", "Location" });
+var lResult = validator.ValidateLDiversity(records, new[] { "Department" }, "Salary");
+```
+
+### Audit Trail Export
+Include complete audit records in data subject exports. Aggregates operations by actor, tracks change history.
+
+```csharp
+var auditExporter = new AuditTrailExporter(new AuditTrailExportOptions
+{
+    RetainAuditTrailDays = 2555  // 7 years
+});
+
+var export = auditExporter.BuildExport(customerId, auditRecords);
+// Includes: TotalRecords, UniqueActors, EarliestTimestamp, LatestTimestamp
+```
+
+---
+
+**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for performance baselines across all runtimes.**
 
 

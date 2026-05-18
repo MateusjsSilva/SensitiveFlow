@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SensitiveFlow.Audit.EFCore.Entities;
+using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Core.Exceptions;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
@@ -21,7 +22,7 @@ namespace SensitiveFlow.Audit.EFCore.Stores;
 /// </remarks>
 public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTransaction where TContext : DbContext
 {
-    private readonly IDbContextFactory<TContext> _factory;
+    private readonly Func<IDbContextFactory<TContext>> _factoryAccessor;
     private readonly Func<TContext, DbSet<AuditRecordEntity>> _setSelector;
 
     /// <summary>Initializes a new instance.</summary>
@@ -35,15 +36,33 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
         Func<TContext, DbSet<AuditRecordEntity>>? setSelector = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
-        _factory = factory;
+        _factoryAccessor = () => factory;
         _setSelector = setSelector ?? (static ctx => ctx.Set<AuditRecordEntity>());
     }
+
+    /// <summary>
+    /// Initializes a new instance with a deferred factory accessor. The accessor is only
+    /// invoked when an audit row is appended, which avoids the DI cycle that occurs when
+    /// the store is registered as singleton, the factory needs <see cref="DbContextOptions{TContext}"/>,
+    /// and those options run a callback that resolves the interceptor (which depends on
+    /// the store itself).
+    /// </summary>
+    public EfCoreAuditStore(
+        Func<IDbContextFactory<TContext>> factoryAccessor,
+        Func<TContext, DbSet<AuditRecordEntity>>? setSelector = null)
+    {
+        ArgumentNullException.ThrowIfNull(factoryAccessor);
+        _factoryAccessor = factoryAccessor;
+        _setSelector = setSelector ?? (static ctx => ctx.Set<AuditRecordEntity>());
+    }
+
+    private IDbContextFactory<TContext> Factory => _factoryAccessor();
 
     /// <inheritdoc />
     public async Task AppendAsync(AuditRecord record, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
-        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var set = _setSelector(ctx);
         set.Add(AuditRecordEntity.FromRecord(record));
         try
@@ -65,7 +84,7 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
             return;
         }
 
-        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var set = _setSelector(ctx);
         set.AddRange(records.Select(AuditRecordEntity.FromRecord));
         try
@@ -84,7 +103,7 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
         int skip = 0, int take = 100, CancellationToken cancellationToken = default)
     {
         ValidatePagination(skip, take);
-        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var query = _setSelector(ctx).AsNoTracking();
         if (from.HasValue) { query = query.Where(r => r.Timestamp >= from.Value); }
         if (to.HasValue)   { query = query.Where(r => r.Timestamp <= to.Value); }
@@ -103,7 +122,7 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
         ArgumentException.ThrowIfNullOrEmpty(dataSubjectId);
         ValidatePagination(skip, take);
 
-        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var query = _setSelector(ctx).AsNoTracking()
             .Where(r => r.DataSubjectId == dataSubjectId);
 
@@ -116,13 +135,118 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<AuditRecord>> QueryAsync(AuditQuery auditQuery, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(auditQuery);
+        ValidatePagination(auditQuery.Skip, auditQuery.Take);
+
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var query = _setSelector(ctx).AsNoTracking();
+
+        if (!string.IsNullOrEmpty(auditQuery.Entity))
+        {
+            query = query.Where(r => r.Entity == auditQuery.Entity);
+        }
+        if (!string.IsNullOrEmpty(auditQuery.Operation))
+        {
+            if (Enum.TryParse<AuditOperation>(auditQuery.Operation, out var opEnum))
+            {
+                var opInt = (int)opEnum;
+                query = query.Where(r => r.Operation == opInt);
+            }
+        }
+        if (!string.IsNullOrEmpty(auditQuery.ActorId))
+        {
+            query = query.Where(r => r.ActorId == auditQuery.ActorId);
+        }
+        if (!string.IsNullOrEmpty(auditQuery.DataSubjectId))
+        {
+            query = query.Where(r => r.DataSubjectId == auditQuery.DataSubjectId);
+        }
+        if (!string.IsNullOrEmpty(auditQuery.Field))
+        {
+            query = query.Where(r => r.Field == auditQuery.Field);
+        }
+        if (auditQuery.From.HasValue)
+        {
+            query = query.Where(r => r.Timestamp >= auditQuery.From.Value);
+        }
+        if (auditQuery.To.HasValue)
+        {
+            query = query.Where(r => r.Timestamp <= auditQuery.To.Value);
+        }
+
+        query = auditQuery.OrderByDescending
+            ? query.OrderByDescending(r => EF.Property<object>(r, auditQuery.OrderBy))
+            : query.OrderBy(r => EF.Property<object>(r, auditQuery.OrderBy));
+
+        var rows = await query.Skip(auditQuery.Skip).Take(auditQuery.Take)
+                              .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.ConvertAll(static e => e.ToRecord());
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<AuditRecord> QueryStreamAsync(
+        AuditQuery auditQuery,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(auditQuery);
+
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var query = _setSelector(ctx).AsNoTracking().AsSplitQuery();
+
+        if (!string.IsNullOrEmpty(auditQuery.Entity))
+        {
+            query = query.Where(r => r.Entity == auditQuery.Entity);
+        }
+        if (!string.IsNullOrEmpty(auditQuery.Operation))
+        {
+            if (Enum.TryParse<AuditOperation>(auditQuery.Operation, out var opEnum))
+            {
+                var opInt = (int)opEnum;
+                query = query.Where(r => r.Operation == opInt);
+            }
+        }
+        if (!string.IsNullOrEmpty(auditQuery.ActorId))
+        {
+            query = query.Where(r => r.ActorId == auditQuery.ActorId);
+        }
+        if (!string.IsNullOrEmpty(auditQuery.DataSubjectId))
+        {
+            query = query.Where(r => r.DataSubjectId == auditQuery.DataSubjectId);
+        }
+        if (!string.IsNullOrEmpty(auditQuery.Field))
+        {
+            query = query.Where(r => r.Field == auditQuery.Field);
+        }
+        if (auditQuery.From.HasValue)
+        {
+            query = query.Where(r => r.Timestamp >= auditQuery.From.Value);
+        }
+        if (auditQuery.To.HasValue)
+        {
+            query = query.Where(r => r.Timestamp <= auditQuery.To.Value);
+        }
+
+        query = auditQuery.OrderByDescending
+            ? query.OrderByDescending(r => EF.Property<object>(r, auditQuery.OrderBy))
+            : query.OrderBy(r => EF.Property<object>(r, auditQuery.OrderBy));
+
+        // Stream results without materializing all in memory
+        await foreach (var entity in query.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            yield return entity.ToRecord();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task ExecuteInTransactionAsync(
         Func<CancellationToken, Task> operation,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await ctx.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         try

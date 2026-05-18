@@ -58,6 +58,8 @@ public sealed class AuditRecordEntityTypeConfiguration : IEntityTypeConfiguratio
         builder.Property(e => e.ActorId).HasMaxLength(256);
         builder.Property(e => e.IpAddressToken).HasMaxLength(128);
         builder.Property(e => e.Details).HasMaxLength(2048);
+        builder.Property(e => e.PreviousRecordHash).HasMaxLength(128);
+        builder.Property(e => e.CurrentRecordHash).HasMaxLength(128);
         builder.Property(e => e.Timestamp)
             .HasConversion(
                 v => v.UtcDateTime,

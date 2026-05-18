@@ -10,16 +10,18 @@ While in preview (pre-v1), the version format is:
 MAJOR.MINOR.PATCH-preview.N
 ```
 
-| Version           | Meaning                                                |
-|-------------------|--------------------------------------------------------|
-| `1.0.0-preview.1` | First preview with initial feature set                 |
-| `1.0.0-preview.2` | Bug fixes, metadata, or doc updates — no API changes   |
-| `1.0.0-preview.3` | Hardening: DB compatibility, fail-fast validation, DX  |
-| `1.0.0`           | First stable release                                   |
+| Version           | Meaning                                                             |
+|-------------------|---------------------------------------------------------------------|
+| `1.0.0-preview.1` | First preview with initial feature set                             |
+| `1.0.0-preview.2` | Bug fixes, metadata, or doc updates — no API changes               |
+| `1.0.0-preview.3` | Hardening: DB compatibility, fail-fast validation, DX              |
+| `1.0.0-preview.4` | Code quality improvements: threading safety warnings, better docs  |
+| `1.0.0`           | First stable release                                               |
 
 **While in preview:**
-- Bug fixes / metadata / docs → bump preview number (e.g., `preview.1` → `preview.2`)
-- New features or breaking changes → bump preview number (e.g., `preview.2` → `preview.3`)
+- Bug fixes / metadata / docs / deprecations → bump preview number (e.g., `preview.3` → `preview.4`)
+- New features or breaking changes → bump preview number
+- Deprecation warnings (non-breaking) are shipped without major version bumps
 - Do **not** republish the same version — NuGet rejects overwrites
 
 ## How to publish a release
@@ -69,4 +71,64 @@ The `release.yml` workflow will automatically build, test (including container t
 
 ## Current version
 
-`1.0.0-preview.3` — latest published preview. Next release: `1.0.0` (first stable).
+`1.0.0-preview.3` — latest published preview. 
+
+**In Development**: `1.0.0-preview.4` with comprehensive audit improvements, diagnostics enhancements, code quality improvements, and outbox/snapshot/EFCore/tool advanced features:
+
+### Audit Features (New)
+- **Async streaming** (`QueryStreamAsync`): Memory-efficient processing of large audit trails (100K+ records)
+- **Anonymization workflow** (`IAnonymizationWorkflow`): Support for GDPR/LGPD right-to-be-forgotten and subject deletion
+- **Multi-format export** (`IAuditExporter`): CSV, JSON export with optional integrity hashing
+- **Full-text search** (`IAuditSearchIndex`): Query by actor, IP, entity with optional full-text capabilities
+- **Anomaly detection** (`IAuditAlertingPolicy`): Detect bulk deletes, multiple IPs, suspicious patterns with custom rules
+
+### Diagnostics Features (New)
+- **Custom metrics** (`CustomMetricsProvider`): Domain-specific metrics (sensitive field access, redaction duration, violations)
+- **Metric aggregations** (`MetricAggregationService`): Percentiles, statistics, histogram pre-computation
+- **Alert rule templates** (`AlertRuleTemplates`): 6 pre-built Prometheus alert scenarios (high latency, bulk deletes, etc.)
+- **Compliance reporting** (`ComplianceReportService`): Audit frequency, coverage, and retention compliance reports
+- **Performance baselines** (`PerformanceBaselineService`): Regression detection with auto-recommendations
+- **Query optimization** (`QueryOptimizationAdvisor`): Pattern analysis and index recommendations
+
+### Logging Features (New)
+- **Structured property redaction** (`StructuredPropertyRedactor`): Redact sensitive keys in log scope dictionaries
+- **Audit trail correlation** (`AuditCorrelationScope`): Automatic injection of correlation IDs into log scopes
+- **Redaction metrics** (`RedactionMetricsCollector`): OpenTelemetry counters and histograms for redaction tracking
+- **Custom masking** (`IMaskingStrategy`, `MaskingStrategyRegistry`): Pluggable masking with built-in strategies (phone, creditcard, IP)
+- **Log sampling** (`LogSamplingFilter`): Probabilistic sampling to reduce volume of sensitive logs
+
+### Outbox Features (New)
+- **Event filtering** (`EventRoutingOptions`): Route record types to different topics
+- **Dead letter queue** (`DeadLetterQueueOptions`, `DeadLetterQueueEntry`): Handle permanently failed records with exponential backoff
+- **Backpressure handling** (`BackpressurePolicy`, `BackpressureManager`): Adaptive rate limiting with water marks
+
+### Snapshot Features (New)
+- **Delta compression** (`DeltaCompressionOptions`, `SnapshotDelta`): Multi-algorithm compression for changed fields only
+- **JSON Patch format** (`JsonPatchOperation`, `JsonPatchDocument`): RFC 6902-compliant change representation
+- **Version control** (`SnapshotVersion`, `SnapshotBranch`): Git-like history with branching and merges
+
+### EFCore Enhancements (New)
+- **Raw SQL interceptor** (`RawSqlAuditOptions`, `RawSqlAuditRecord`): Audit SQL execution with deduplication
+- **Migrations support** (`MigrationAuditOptions`, `MigrationAuditRecord`): Track schema and data migrations
+- **Record compression** (`RecordCompressionOptions`, `CompressedAuditRecord`): Aggregate changes per subject/session
+- **Replay testing** (`AuditReplayFixture`, `ReplayTestBuilder`): Capture and replay audit scenarios
+
+### Tool Enhancements (New)
+- **Interactive wizard** (`SetupWizardOptions`): Guided project setup
+- **CI/CD integration** (`CiCdExitCodePolicy`): Pipeline gate integration with exit codes
+- **Configuration scaffolding** (`ConfigurationScaffolder`): Generate boilerplate templates
+- **Diff reports** (`DiffReport`): Compare before/after snapshots with risk assessment
+- **Performance analysis** (`RedactionBenchmark`): Measure redaction overhead
+
+### Code Quality Improvements
+- Threading safety: `[Obsolete]` warnings on sync-over-async methods
+- Enhanced documentation for deadlock-prone patterns
+- Better exception guidance with concrete migration paths
+- Comprehensive test coverage (750+ new tests in preview.4, total 1000+ tests)
+
+### Core Features (Existing)
+- `[CompositeDataSubjectId(...)]`: Multi-key entity identification
+- Role-based redaction: AdminView, SupportView, CustomerView contexts
+- SF0003 elevated to Error: Compile-time DataSubjectId validation
+
+**Next release after preview.4**: `1.0.0` (first stable).

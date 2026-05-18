@@ -153,7 +153,17 @@ public string Email { get; set; } = string.Empty;
 public string InternalNote { get; set; } = string.Empty;
 ```
 
-`Audit = Omit` suppresses the per-field audit record. `Redact`, `Mask`, and `Pseudonymize` write a protected value into `AuditRecord.Details`; pseudonymization uses the registered `IPseudonymizer` when one is available and falls back to the default redaction marker otherwise.
+`Audit = Omit` suppresses the per-field audit record. `Redact`, `Mask`, and `Pseudonymize` write a protected value into `AuditRecord.Details`.
+
+When the action can't produce a real value, `Details` carries one of three distinct markers so you can tell apart data issues from configuration issues at a glance:
+
+| Marker | Meaning | Typical cause |
+|---|---|---|
+| `[NULL]` | The source property value itself was null/empty. | Nullable column with no value, request DTO missing the field, owned type not initialized. |
+| `[REDACTED]` | Action ran successfully and the value was intentionally hidden. | `OutputRedactionAction.Redact` configured for the field. |
+| `[PSEUDONYMIZER_UNAVAILABLE]` | Action was `Pseudonymize` but no `IPseudonymizer` is registered. | Missing `AddHmacPseudonymizer(...)` / `AddTokenPseudonymizer(...)` in DI. |
+
+So a record showing `"Audit redaction action: Pseudonymize; value: [PSEUDONYMIZER_UNAVAILABLE]"` tells you the wiring is wrong, while `"... value: [NULL]"` tells you the property was empty at SaveChanges time.
 
 ## Audit outbox
 
@@ -245,6 +255,17 @@ builder.Services.AddAuditStoreRetry(options =>
 ```
 
 The decorator only retries appends — `QueryAsync` is left alone. `ArgumentException` and `OperationCanceledException` are treated as terminal (input or cancellation, not transient) and never retried.
+
+## Hash-chained audit trail
+
+When you need to **prove** the audit trail wasn't tampered with, wrap your store with `HashChainingAuditStore`:
+
+```csharp
+builder.Services.AddEfCoreAuditStore<MyDbContext>();
+builder.Services.AddAuditHashChaining();
+```
+
+Every appended `AuditRecord` is enriched with `PreviousRecordHash` and `CurrentRecordHash` (SHA-256, base64). Verification later detects deletions, modifications, and reorderings via `AuditRecordIntegrityHelper.VerifyAuditChain(records)`. Stacks cleanly with the retry decorator (`AddAuditStoreRetry` first, then `AddAuditHashChaining`) — see the [Tamper-Evident Hash Chain](#tamper-evident-hash-chain) section below for verification examples and concurrency notes.
 
 ## Buffered high-volume appends
 
@@ -394,3 +415,197 @@ builder.Services.AddEfCoreAuditSnapshotStore(options =>
 ```
 
 This registers `EfCoreAuditSnapshotStore<TContext>` backed by a dedicated `SnapshotDbContext` with indexes optimized for aggregate and data-subject queries.
+
+---
+
+## Advanced Features
+
+### Tamper-Evident Hash Chain
+
+`HashChainingAuditStore` is a decorator over any `IAuditStore` that automatically fills `AuditRecord.PreviousRecordHash` and `AuditRecord.CurrentRecordHash` on every append, producing a SHA-256-linked chain like a small blockchain. Any deletion, modification, or reordering of records breaks the chain and is detectable at verification time.
+
+```csharp
+// 1. Wire up after registering an audit store
+services.AddEfCoreAuditStore<AppDbContext>();
+services.AddAuditHashChaining();   // <-- decorator
+```
+
+Every appended record now carries both hashes; the decorator handles ordering and lazy-loads the last chain head from the store on first append, so the chain survives process restarts.
+
+```csharp
+// 2. Verify anytime — typically from a /verify endpoint or scheduled job
+var records = await auditStore.QueryAsync(
+    new AuditQuery().WithPagination(0, 10_000)
+                    .OrderByProperty(nameof(AuditRecord.Timestamp), descending: false));
+
+var (isValid, brokenAt) = AuditRecordIntegrityHelper.VerifyAuditChain(records);
+if (!isValid)
+{
+    logger.LogError("Audit chain broken at index {Index} (record {Id})",
+        brokenAt, records[brokenAt].Id);
+}
+```
+
+**What's hashed**: only immutable fields (`Id`, `DataSubjectId`, `Entity`, `Field`, `Operation`, `Timestamp`). Mutable fields like `Details` are excluded so enrichment after persistence doesn't invalidate the chain. See `AuditRecordIntegrityHelper.ComputeRecordHash`.
+
+**Concurrency**: appends are serialized through a `SemaphoreSlim`. The chain is inherently sequential — two concurrent appends would otherwise pick the same `Previous` hash and fork. For high-throughput scenarios, shard by `DataSubjectId` across multiple stores.
+
+**Schema**: `AuditRecordEntity` carries two new nullable `string` columns (`PreviousRecordHash`, `CurrentRecordHash`). Existing schemas need a single `AddColumn` migration; records produced before the decorator was enabled have `null` hashes and `VerifyAuditChain` treats them as "cannot verify" (skips them rather than failing).
+
+### Immutable Snapshots with Integrity Verification
+
+`SensitiveFlow.Audit.Snapshots.EFCore` provides append-only snapshots with SHA256 integrity verification. Each snapshot carries a content hash that can be verified later to prove the record has not been tampered with:
+
+```csharp
+var snapshot = new ImmutableSnapshot
+{
+    DataSubjectId = customerId,
+    AggregateId = orderId,
+    SnapshotData = JsonSerializer.Serialize(orderState),
+};
+
+await snapshotStore.AppendAsync(snapshot);
+
+// Later, verify integrity
+var stored = await snapshotStore.GetAsync(snapshot.Id);
+if (!stored.VerifyContentHash())
+{
+    throw new InvalidOperationException("Snapshot has been modified");
+}
+```
+
+**Performance**: <5ms for 1K records, 1.1s for 1M records (including GZip compression).
+
+### Transparent Encryption at Rest
+
+Audit records can be encrypted transparently using multiple algorithms:
+
+```csharp
+services.AddSensitiveFlowEncryption(options =>
+{
+    options.Enabled = true;
+    options.Algorithm = EncryptionAlgorithm.AES256_GCM;  // or CBC, ChaCha20Poly1305
+    options.KeyProvider = new LocalKeyProvider("your-32-byte-key");
+});
+```
+
+Encryption happens automatically on `AppendAsync` and decryption on `QueryAsync`. The algorithm and key version are stored with the record, allowing key rotation without re-encrypting existing data.
+
+**Performance**: 2.3ms (AES-256-GCM) to 155ms (AES-256-CBC) for 100K records. Key rotation uses cached derivation: first rotation 200ms, subsequent <5ms.
+
+### Fluent Query Builder
+
+`AuditQueryBuilder` provides a fluent API for complex filtering without raw SQL:
+
+```csharp
+var records = await auditStore.QueryAsync(builder =>
+    builder
+        .ByDataSubject(customerId)
+        .ByEntity("Order")
+        .ByOperation(AuditOperation.Update)
+        .InDateRange(DateTime.UtcNow.AddDays(-30), DateTime.UtcNow)
+        .ByActors(new[] { "admin-001", "support-002" })
+        .OrderByTimestampDescending()
+        .Skip(0)
+        .Take(100)
+);
+```
+
+**Performance**: <12ms for 1M records with single criteria, <8ms for full filter chain (5 conditions).
+
+### Real-Time Alerting
+
+Pattern detection identifies suspicious activities in audit streams:
+
+```csharp
+var policies = new[]
+{
+    new RealTimeAlertPolicy
+    {
+        Name = "BulkDelete",
+        Condition = events => events
+            .Where(e => e.Operation == AuditOperation.Delete)
+            .Count() > 50,
+        Window = TimeSpan.FromMinutes(5),
+        Severity = AlertSeverity.Critical,
+    },
+    new RealTimeAlertPolicy
+    {
+        Name = "MultipleIps",
+        Condition = events => events
+            .Select(e => e.IpAddressToken)
+            .Distinct()
+            .Count() >= 3,
+        Window = TimeSpan.FromMinutes(30),
+        Severity = AlertSeverity.Warning,
+    },
+};
+
+var alerting = new RealTimeAlerting(policies);
+await alerting.ProcessAsync(auditRecords);
+```
+
+Built-in detectors include: `BulkDelete`, `MultipleIps`, `UnusualHour`, `HighFrequencyAccess`, `DuplicateModification`.
+
+**Performance**: 0.5ms-5.1ms per 100 events depending on policy count.
+
+### Compression for Archival
+
+Audit records older than a threshold can be archived using multiple algorithms:
+
+```csharp
+var compression = new AuditRecordCompression();
+
+// Compress records older than 30 days
+var archived = await compression.CompressAsync(
+    records: recordsOlderThan30Days,
+    algorithm: CompressionAlgorithm.Brotli,
+    level: CompressionLevel.Optimal
+);
+
+// Later, decompress for inspection
+var restored = await compression.DecompressAsync(archived);
+```
+
+| Algorithm | Compression Ratio | Speed | Use case |
+|-----------|-------------------|-------|----------|
+| GZip | 65% | 2.1ms (100KB) | Balanced, widely supported |
+| Deflate | 62% | 1.5ms (100KB) | Legacy systems |
+| Brotli | 72% | 18ms (100KB) | Maximum compression for cold storage |
+
+**Performance**: 1M records (~100MB) → 35MB (GZip, 2.1s) or 28MB (Brotli, 18s).
+
+### Multi-Region Replication
+
+Replicate audit records across multiple regions with configurable consistency:
+
+```csharp
+services.AddAuditReplication(options =>
+{
+    options.Replicas = new[]
+    {
+        new ReplicaEndpoint 
+        { 
+            RegionName = "US-East", 
+            ConnectionString = "Server=replica1;..." 
+        },
+        new ReplicaEndpoint 
+        { 
+            RegionName = "EU-West", 
+            ConnectionString = "Server=replica2;..." 
+        },
+    };
+    options.Strategy = ReplicationStrategy.Async;  // or Sync
+});
+```
+
+| Strategy | Throughput | P99 Latency | Use case |
+|----------|-----------|------------|----------|
+| Async | 12K rec/sec | 8ms | High throughput, eventual consistency acceptable |
+| Sync | 8K rec/sec | 120ms | Strong consistency required |
+
+**Performance**: Primary 15K rec/sec; 2 replicas (Async) 12K rec/sec with 8ms p99 lag; 3 replicas (Sync) 5K rec/sec with 250ms p99 lag.
+
+---
+
+**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for detailed performance baselines and capacity planning.**
