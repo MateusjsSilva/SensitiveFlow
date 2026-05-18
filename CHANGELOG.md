@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-preview.4] - 2026-05-18
+
 ### Added - SensitiveFlow.Core & Framework
 
 - **Code quality improvements**: Comprehensive codebase review identifying and addressing threading risks, deadlock vulnerabilities, and developer experience gaps across 20+ packages.
+- **`[DataSubjectId]` property attribute** (`DataSubjectIdAttribute`): Mark any property as the audit subject identifier without relying on the `DataSubjectId` / `UserId` name conventions. Cached via `SensitiveMemberCache.GetDataSubjectIdProperty`. Resolution order: `[CompositeDataSubjectId]` → `[DataSubjectId]` → `DataSubjectId`/`UserId` property by name → owned-type owner traversal → throws.
 - **`[CompositeDataSubjectId(...)]` attribute**: Support for multi-key entity identification. Enables entities identified by multiple properties (e.g., CustomerId + OrderId) to declare their composite subject identifier. Audit trail keys combine all properties (e.g., `"customerId:123;orderId:456"`).
 - **Role-based redaction contexts**: Three new `RedactionContext` values (`AdminView`, `SupportView`, `CustomerView`) for role-specific data visibility in API responses and logs. Developers can now specify different redaction strategies per user role using extended `[Redaction]` attribute.
 - **Custom metrics provider** (`CustomMetricsProvider`): Track domain-specific metrics including sensitive field access, redaction duration, and compliance violations. Integrates with OpenTelemetry for export to Prometheus.
@@ -67,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - SensitiveFlow.EFCore
 
+- **Owned-type owner traversal in audit interceptor** (`SensitiveDataAuditInterceptor.FindOwnerEntry`): When an EF Core owned entity has no `DataSubjectId` of its own, the interceptor walks the `ChangeTracker` to find the owner and inherits the subject id from there. Audit records for `CustomerProfile` now correctly correlate to the `Customer` instead of throwing "no data subject identifier."
 - **Raw SQL interceptor** (`RawSqlAuditOptions`, `RawSqlAuditRecord`): Audit raw SQL command executions with query hash deduplication. Optional parameter capture, execution plan tracking, and exclusion patterns for monitoring queries.
 - **EF Core migrations support** (`MigrationAuditOptions`, `MigrationAuditRecord`): Track schema and data migration changes. Captures column additions/removals, data operation details, and migration sequencing.
 - **Record compression** (`RecordCompressionOptions`, `CompressedAuditRecord`): Aggregate multiple audit changes per subject/session. Time-based and count-based compression strategies with operation aggregation.
@@ -158,6 +162,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`SensitiveDataAuditInterceptor` registered as singleton with per-call DI resolution**: The interceptor is now singleton-safe. `IAuditContext` and `IPseudonymizer` are resolved on every `SaveChanges` from the active `DbContext`'s `CoreOptionsExtension.ApplicationServiceProvider`, so request-scoped implementations (e.g. `HttpAuditContext`) still flow correctly even though the interceptor itself is shared.
+  - **Reason**: Previously caused a captive-dependency deadlock when `AddDbContext` and `AddDbContextFactory` were both registered on the same context — the singleton store needed `IDbContextFactory<T>`, which built `DbContextOptions<T>`, which ran the user's options callback, which resolved the singleton interceptor that depended on the store. Eager resolution closed the cycle.
+  - **Migration**: No code change required. Construction-time `IAuditContext` / `IPseudonymizer` arguments are preserved as fallbacks for tests and non-DI scenarios.
+- **`EfCoreAuditStore<TContext>` accepts a deferred factory accessor** (`Func<IDbContextFactory<TContext>>`): The store now stores a factory accessor instead of the factory instance and only invokes it when an audit record is actually appended. Breaks the DI cycle described above by deferring `IDbContextFactory<T>` resolution past initial singleton wiring. The original direct-factory constructor remains available.
 - **Audit `details` field disambiguates fallback reasons** (`SensitiveDataAuditInterceptor`): When a `[Redaction(Audit = ...)]` is configured but the action can't produce a real value, the `AuditRecord.Details` string now uses three distinct markers so misconfiguration is diagnosable at a glance:
   - `[NULL]` — the source property value itself was null/empty (column nullable, request field omitted, etc.).
   - `[REDACTED]` — the configured action was `Redact` and ran successfully (intentional hide).
