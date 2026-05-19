@@ -64,7 +64,11 @@ public static class JsonRedactionExtensions
         Action<JsonRedactionOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddSensitiveFlowJsonRedaction(configure);
+        builder.Services.AddSensitiveFlowJsonRedaction(options =>
+        {
+            options.Policies = builder.Options.Policies;
+            configure?.Invoke(options);
+        });
         return builder;
     }
 }

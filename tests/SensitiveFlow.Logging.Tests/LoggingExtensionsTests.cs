@@ -2,8 +2,10 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
 using SensitiveFlow.Core.Policies;
+using SensitiveFlow.Core.Profiles;
 using SensitiveFlow.Logging.Configuration;
 using SensitiveFlow.Logging.Extensions;
 using SensitiveFlow.Logging.Loggers;
@@ -77,6 +79,23 @@ public sealed class LoggingExtensionsTests
         var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<SensitiveLoggingOptions>().Policies.Should().BeSameAs(policies);
+    }
+
+    [Fact]
+    public void UseLoggingRedaction_BuilderShortcut_InheritsBuilderPolicies()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlow(sf =>
+        {
+            sf.Options.Policies.ForCategory(DataCategory.Contact).MaskInLogs();
+            sf.UseLoggingRedaction();
+        });
+        using var provider = services.BuildServiceProvider();
+
+        var sensitiveFlowOptions = provider.GetRequiredService<SensitiveFlowOptions>();
+        provider.GetRequiredService<SensitiveLoggingOptions>()
+            .Policies.Should().BeSameAs(sensitiveFlowOptions.Policies);
     }
 
     [Fact]

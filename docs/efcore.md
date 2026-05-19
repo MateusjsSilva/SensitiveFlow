@@ -39,6 +39,13 @@ The sync override is provided for backwards compatibility in offline scenarios o
 
 ## Registration
 
+For a full ASP.NET Core + EF Core app, start with
+`AddSensitiveFlowWeb(...)` from `SensitiveFlow.AspNetCore.EFCore`. Its
+`UseEfCoreAuditStore(...)` option now routes through the same builder shortcut
+used below, so the audit store and interceptor are registered together.
+
+For per-package setup:
+
 > **Recommended:** use the unified builder — `UseEfCoreAuditStore<TContext>()` auto-registers the interceptor (`AddSensitiveFlowEFCore`) plus the audit store in the right order:
 >
 > ```csharp
@@ -47,7 +54,7 @@ The sync override is provided for backwards compatibility in offline scenarios o
 >
 > See [audit.md](audit.md#unified-registration-recommended) for the full builder surface.
 
-If you prefer granular registrations:
+If you need the lowest-level granular registrations:
 
 ```csharp
 // Register your durable IAuditStore, then the interceptor.

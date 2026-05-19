@@ -85,7 +85,9 @@ builder.Services.AddEfCoreAuditStore(opt =>
 
 ### Unified registration (recommended)
 
-For most projects, the fluent builder collapses the scattered `Add*` calls into one block and gives IntelliSense-driven discovery of available features:
+For most package-by-package setups, the fluent builder collapses the scattered
+`Add*` calls into one block and gives IntelliSense-driven discovery of available
+features:
 
 ```csharp
 using SensitiveFlow.Audit.Extensions;
@@ -106,6 +108,14 @@ builder.Services.AddSensitiveFlow(sf =>
 ```
 
 Each `Use*` extension only appears when the corresponding package is referenced — install `SensitiveFlow.Audit.EFCore` and `UseEfCoreAuditStore` shows up; without it, only the in-package options surface. `Use*` methods also auto-register their respective core services (e.g. `UseEfCoreAuditStore` calls `AddSensitiveFlowEFCore` internally, `UseHmacPseudonymizer` calls `AddSensitiveFlowAnonymization`), so the builder is the only setup call needed for the common case.
+
+`UseJsonRedaction()` and `UseLoggingRedaction()` also inherit the builder's
+shared policy registry unless you override their options explicitly.
+
+For a full ASP.NET Core + EF Core application where you want the recommended
+stack with fewer decisions, use `AddSensitiveFlowWeb(...)` from
+`SensitiveFlow.AspNetCore.EFCore`. That high-level composition delegates shared
+setup to this same builder internally, so the two entry points stay aligned.
 
 Existing `Add*` extensions remain available for advanced scenarios.
 

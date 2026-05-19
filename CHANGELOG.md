@@ -22,11 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - SensitiveFlow.Json
 
-- **`UseJsonRedaction(...)` builder extension** mirroring `AddSensitiveFlowJsonRedaction`.
+- **`UseJsonRedaction(...)` builder extension** mirroring `AddSensitiveFlowJsonRedaction`. When no policy registry is supplied explicitly, it inherits the shared `SensitiveFlowBuilder.Options.Policies` registry.
 
 ### Added - SensitiveFlow.Logging
 
-- **`UseLoggingRedaction(...)` builder extension** mirroring `AddSensitiveFlowLogging`.
+- **`UseLoggingRedaction(...)` builder extension** mirroring `AddSensitiveFlowLogging`. When no policy registry is supplied explicitly, it inherits the shared `SensitiveFlowBuilder.Options.Policies` registry.
 
 ### Added - SensitiveFlow.AspNetCore
 
@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed - SensitiveFlow.Anonymization
 
 - **`HmacPseudonymizer` now implements `INonReversiblePseudonymizer`**: No behavioural change — the type already threw `NotSupportedException` from `Reverse()`. The new marker interface lets startup diagnostics distinguish reversible from non-reversible pseudonymizers cleanly.
+
+### Changed - SensitiveFlow.AspNetCore.EFCore
+
+- **`AddSensitiveFlowWeb(...)` now delegates shared setup to `AddSensitiveFlow(sf => ...)` internally**: the high-level web composition remains the recommended first package for ASP.NET Core + EF Core apps, while the builder remains the per-package power-user path. This removes parallel registration logic for profile/policy setup, EF Core audit store + interceptor wiring, ASP.NET Core context, JSON redaction, and logging redaction.
 
 ### Fixed - SensitiveFlow.Diagnostics
 

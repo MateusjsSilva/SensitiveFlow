@@ -3,8 +3,10 @@ using System.Text.Json.Serialization.Metadata;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Attributes;
 using SensitiveFlow.Core.Enums;
+using SensitiveFlow.Core.Profiles;
 using SensitiveFlow.Json.Attributes;
 using SensitiveFlow.Json.Configuration;
 using SensitiveFlow.Json.Enums;
@@ -409,6 +411,23 @@ public sealed class JsonRedactionTests
         var options = provider.GetRequiredService<IOptions<JsonRedactionOptions>>().Value;
         options.DefaultMode.Should().Be(JsonRedactionMode.Redacted);
         options.RedactedPlaceholder.Should().Be("***");
+    }
+
+    [Fact]
+    public void UseJsonRedaction_BuilderShortcut_InheritsBuilderPolicies()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlow(sf =>
+        {
+            sf.Options.Policies.ForCategory(DataCategory.Contact).RedactInJson();
+            sf.UseJsonRedaction();
+        });
+        using var provider = services.BuildServiceProvider();
+
+        var sensitiveFlowOptions = provider.GetRequiredService<SensitiveFlowOptions>();
+        provider.GetRequiredService<IOptions<JsonRedactionOptions>>()
+            .Value.Policies.Should().BeSameAs(sensitiveFlowOptions.Policies);
     }
 
     [Fact]

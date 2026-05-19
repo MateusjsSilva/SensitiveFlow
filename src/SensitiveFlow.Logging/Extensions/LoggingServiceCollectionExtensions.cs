@@ -79,7 +79,11 @@ public static class LoggingServiceCollectionExtensions
         Action<SensitiveLoggingOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddSensitiveFlowLogging(configure);
+        builder.Services.AddSensitiveFlowLogging(options =>
+        {
+            options.Policies = builder.Options.Policies;
+            configure?.Invoke(options);
+        });
         return builder;
     }
 }

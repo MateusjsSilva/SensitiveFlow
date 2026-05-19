@@ -127,6 +127,20 @@ The composition package is the recommended path for new adopters. The granular
 extension methods (e.g. `AddEfCoreAuditStore`, `AddSensitiveFlowEFCore`) continue
 to work and are documented in the package reference for teams that need them.
 
+### Choosing an entry point
+
+SensitiveFlow has two primary registration entry points:
+
+| Entry point | Package | Use when |
+| --- | --- | --- |
+| `AddSensitiveFlowWeb(options => ...)` | `SensitiveFlow.AspNetCore.EFCore` | You are building an ASP.NET Core + EF Core app and want one package plus one method to wire the recommended stack. |
+| `AddSensitiveFlow(sf => ...)` | `SensitiveFlow.Audit` plus whichever feature packages you reference | You want per-package control while still keeping the setup in one fluent block. |
+
+They are complementary. `AddSensitiveFlowWeb` is the newcomer-friendly web
+composition path; internally it now uses the same `SensitiveFlowBuilder` entry
+point so shared wiring, policies, JSON/logging redaction, and audit-store setup
+stay aligned with the granular builder.
+
 ### Lightweight builder (per-package, fluent)
 
 For applications that don't want the full `SensitiveFlow.AspNetCore.EFCore`

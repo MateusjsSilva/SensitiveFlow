@@ -153,9 +153,15 @@ See [Database Providers](docs/database-providers.md) for per-provider setup and 
 | Feature | Example | Why |
 |---------|---------|-----|
 | **Audit trail** | `AuditRecord: salary changed from $50k → $60k by manager@company.com at 2025-06-15T10:30:00Z` | Know who changed sensitive data and when; essential for investigation and accountability |
+| **Transactional EF Core audit** | `SaveChangesAsync()` drives sensitive-field audit capture from EF Core change tracking | Capture sensitive mutations at the data layer instead of relying on every handler to remember audit code |
+| **Durable audit outbox** | Audit records can be queued for reliable downstream delivery to SIEM, data lakes, or audit dashboards | Keep audit delivery resilient when external systems are temporarily unavailable |
+| **Tamper-evident chain** | SHA-256 linked audit records carry previous/current hashes | Detect missing, reordered, or altered audit records during verification |
 | **Log redaction** | `logger.LogInformation("Processing user: {Email}", email)` → logs show `Email: [REDACTED]` | Prevent accidental leaks in logs, error messages, monitoring systems, or backups |
 | **JSON masking** | `GET /api/employee/123` → `{"name":"John","salary":"[REDACTED]","ssn":"[REDACTED]"}` | API responses never expose sensitive fields even if you forget to scrub them in code |
 | **IP pseudonymization** | IP `203.0.113.42` → token `ip_token_xyz` in audit logs; recoverable via token store | Audit shows request origin without storing raw IPs in plaintext |
+| **Distributed token store** | Redis-backed token mappings work across multiple app instances | Keep pseudonymization consistent in horizontally scaled services |
+| **Audit infrastructure health** | Health checks cover audit store, token store, and durable outbox | Catch broken privacy infrastructure before silent audit loss |
+| **Diagnostics and metrics** | OpenTelemetry-friendly spans and meters for audit/redaction paths | Observe latency, failures, and behavior inside the privacy pipeline |
 | **Retention policies** | `[RetentionData(Years=7, AnonymizeOnExpiration)]` → field automatically anonymized after 7 years | Control how long sensitive data stays in your systems; delete when no longer needed |
 | **Data export** | Single API call to collect all data associated with a user | Generate comprehensive reports for users; useful for transparency and debugging |
 | **Data erasure** | Schedule erasure or call API to fully remove user's data from all tables | Clean removal of user data when requested; useful for testing and cleanup |
@@ -164,11 +170,16 @@ See [Database Providers](docs/database-providers.md) for per-provider setup and 
 
 Once the basics work, explore:
 
-- **[Durable Outbox](docs/audit.md#outbox)** — guaranteed audit delivery even if database is temporarily unavailable
-- **[Retry & Backoff](docs/audit.md#retry)** — automatic exponential backoff with jitter for transient failures
+- **[Durable Outbox](docs/audit.md#audit-outbox)** — guaranteed audit delivery even if database is temporarily unavailable
+- **[Retry, Backoff & Dead Letters](docs/audit.md#retrying-transient-failures)** — automatic exponential backoff with jitter for transient audit failures, plus outbox dead-letter handling for exhausted delivery attempts
+- **[Transactional EF Core Audit](docs/efcore.md)** — audit sensitive EF Core changes from `SaveChangesAsync` with request actor/IP context attached
+- **[Tamper-Evident Audit Chain](docs/audit.md#tamper-evident-hash-chain)** — SHA-256 linked records for integrity verification
+- **[Health Checks](docs/policies-discovery-health.md)** — monitor audit stores, token stores, and outbox infrastructure
+- **[Internal Diagnostics](docs/diagnostics.md)** — OpenTelemetry-friendly spans, metrics, and package diagnostics for the SensitiveFlow pipeline
 - **[Profiles](docs/policies.md)** — switch from `Balanced` to `Strict` (redact everything) or `Permissive` (trust some fields)
 - **[Custom policies](docs/policies.md)** — define your own classification rules
-- **[OpenTelemetry](docs/diagnostics.md)** — emit audit events as spans and metrics for observability
+- **[OpenTelemetry](docs/diagnostics.md)** — wire SensitiveFlow ActivitySource/Meter into your existing tracing and metrics backend
+- **[Redis distributed token store](docs/backends-example.md#redis---token-store-distributed)** — share reversible pseudonymization tokens across app instances
 - **[Caching token store](docs/anonymization.md#caching)** — speed up pseudonymization lookups with in-memory cache
 - **[Data subject reports](docs/anonymization.md#export)** — customize what fields appear in privacy reports
 
@@ -220,7 +231,22 @@ See [Redis.Microservice.Sample README](samples/Redis.Microservice.Sample/README.
 
 ## Advanced: Package-by-package setup
 
-The composition layer (`SensitiveFlow.AspNetCore.EFCore`) is recommended. For teams needing fine-grained control over which packages to install:
+The composition layer (`SensitiveFlow.AspNetCore.EFCore`) is recommended for ASP.NET Core + EF Core apps: install one package and call `AddSensitiveFlowWeb(...)`.
+
+For teams needing fine-grained control over which packages to install, use the builder entry point from `SensitiveFlow.Audit`:
+
+```csharp
+builder.Services.AddSensitiveFlow(sf =>
+{
+    sf.UseEfCoreAuditStore<AppDbContext>()
+      .UseJsonRedaction()
+      .UseLoggingRedaction()
+      .UseAspNetCore()
+      .UseStartupValidation();
+});
+```
+
+These paths are complementary. `AddSensitiveFlowWeb(...)` now delegates shared setup to the same builder internally, while the builder remains the per-package power-user path.
 
 See [Package Reference](docs/package-reference.md) for the full setup matrix and manual registration calls for each service.
 

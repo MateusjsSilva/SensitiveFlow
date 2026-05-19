@@ -73,166 +73,143 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         var options = new SensitiveFlowWebOptions();
         configure(options);
 
-        // 1. Core options (profile + policies)
-        var sensitiveFlowOptions = new SensitiveFlowOptions();
-        sensitiveFlowOptions.UseProfile(options.Profile);
-        options.PoliciesConfigure?.Invoke(sensitiveFlowOptions);
-        services.AddSingleton(sensitiveFlowOptions);
-
-        // 2. Audit store
-        if (options.AuditStoreEnabled)
+        return services.AddSensitiveFlow(sf =>
         {
-            if (options.AuditStoreOptionsAction is null)
-            {
-                throw new InvalidOperationException("Audit store is enabled but no DbContext configuration was provided. Call UseEfCoreAuditStore(...).");
-            }
+            sf.UseProfile(options.Profile);
+            options.PoliciesConfigure?.Invoke(sf.Options);
 
-            services.AddEfCoreAuditStore(options.AuditStoreOptionsAction);
-        }
-
-        // 3. Audit store retry
-        if (options.AuditStoreRetryEnabled)
-        {
-            services.AddAuditStoreRetry(options.RetryConfigure);
-        }
-
-        // 4. Diagnostics (must be after audit store registration)
-        if (options.DiagnosticsEnabled)
-        {
-            services.AddSensitiveFlowDiagnostics();
-        }
-
-        // 5. Outbox (must be after audit store)
-        if (options.OutboxEnabled)
-        {
-            services.AddEfCoreAuditOutbox(options.OutboxConfigure);
-        }
-
-        // 6. Token store
-        if (options.TokenStoreEnabled)
-        {
-            if (options.TokenStoreOptionsAction is null)
-            {
-                throw new InvalidOperationException("Token store is enabled but no DbContext configuration was provided. Call UseEfCoreTokenStore(...).");
-            }
-
-            services.AddEfCoreTokenStore(options.TokenStoreOptionsAction);
-        }
-
-        // 7. Caching token store
-        if (options.CachingTokenStoreEnabled)
-        {
-            services.AddCachingTokenStore(options.CachingTokenStoreConfigure);
-        }
-
-        // 8. Data-subject export / erasure
-        if (options.DataSubjectExportEnabled)
-        {
-            services.AddDataSubjectExport();
-        }
-
-        if (options.DataSubjectErasureEnabled)
-        {
-            services.AddDataSubjectErasure();
-        }
-
-        // 9. Logging redaction
-        if (options.LoggingRedactionEnabled)
-        {
-            AddLoggingRedaction(services, options.LoggingConfigure, sensitiveFlowOptions);
-        }
-
-        // 10. EF Core audit interceptor
-        if (options.EfCoreAuditEnabled)
-        {
-            services.AddSensitiveFlowEFCore();
-        }
-
-        // 11. ASP.NET Core context enrichment
-        if (options.AspNetCoreContextEnabled)
-        {
-            services.AddSensitiveFlowAspNetCore();
-        }
-
-        // 12. JSON redaction
-        if (options.JsonRedactionEnabled)
-        {
-            JsonRedactionOptions jsonRedactionOptions;
-            if (options.JsonRedactionConfigure is not null)
-            {
-                services.AddSensitiveFlowJsonRedaction(options.JsonRedactionConfigure);
-                jsonRedactionOptions = new JsonRedactionOptions();
-                options.JsonRedactionConfigure(jsonRedactionOptions);
-            }
-            else
-            {
-                jsonRedactionOptions = new JsonRedactionOptions
-                {
-                    DefaultMode = JsonRedactionMode.Mask,
-                    Policies = sensitiveFlowOptions.Policies,
-                };
-                services.AddSensitiveFlowJsonRedaction(json =>
-                {
-                    json.DefaultMode = jsonRedactionOptions.DefaultMode;
-                    json.Policies = jsonRedactionOptions.Policies;
-                });
-            }
-
-            ConfigureAspNetCoreJsonRedaction(services, jsonRedactionOptions);
-        }
-
-        // 13. Retention
-        if (options.RetentionEnabled)
-        {
-            services.AddRetention();
-        }
-
-        if (options.RetentionExecutorEnabled)
-        {
-            services.AddRetentionExecutor(options.RetentionExecutorConfigure);
-        }
-
-        // 14. Validation
-        if (options.ValidationEnabled)
-        {
-            if (options.ValidationConfigure is not null)
-            {
-                services.AddSensitiveFlowValidation(options.ValidationConfigure);
-            }
-            else
-            {
-                services.AddSensitiveFlowValidation(validation =>
-                {
-                    validation.RequireAuditStore = options.AuditStoreEnabled;
-                    validation.RequireTokenStore = options.TokenStoreEnabled;
-                    validation.RequireJsonRedaction = options.JsonRedactionEnabled;
-                    validation.RequireRetention = options.RetentionEnabled;
-                });
-            }
-        }
-
-        // 15. Health checks
-        if (options.HealthChecksEnabled)
-        {
-            var healthBuilder = services.AddSensitiveFlowHealthChecks();
-
+            // Audit store first: downstream decorators depend on IAuditStore.
             if (options.AuditStoreEnabled)
             {
-                healthBuilder.AddAuditStoreCheck();
+                if (options.AuditStoreOptionsAction is null)
+                {
+                    throw new InvalidOperationException("Audit store is enabled but no DbContext configuration was provided. Call UseEfCoreAuditStore(...).");
+                }
+
+                sf.UseEfCoreAuditStore(options.AuditStoreOptionsAction);
             }
 
-            if (options.TokenStoreEnabled)
+            if (options.AuditStoreRetryEnabled)
             {
-                healthBuilder.AddTokenStoreCheck();
+                sf.UseRetry(options.RetryConfigure);
+            }
+
+            if (options.DiagnosticsEnabled)
+            {
+                sf.Services.AddSensitiveFlowDiagnostics();
             }
 
             if (options.OutboxEnabled)
             {
-                healthBuilder.AddAuditOutboxCheck();
+                sf.Services.AddEfCoreAuditOutbox(options.OutboxConfigure);
             }
-        }
 
-        return services;
+            if (options.TokenStoreEnabled)
+            {
+                if (options.TokenStoreOptionsAction is null)
+                {
+                    throw new InvalidOperationException("Token store is enabled but no DbContext configuration was provided. Call UseEfCoreTokenStore(...).");
+                }
+
+                sf.Services.AddEfCoreTokenStore(options.TokenStoreOptionsAction);
+            }
+
+            if (options.CachingTokenStoreEnabled)
+            {
+                sf.Services.AddCachingTokenStore(options.CachingTokenStoreConfigure);
+            }
+
+            if (options.DataSubjectExportEnabled)
+            {
+                sf.Services.AddDataSubjectExport();
+            }
+
+            if (options.DataSubjectErasureEnabled)
+            {
+                sf.Services.AddDataSubjectErasure();
+            }
+
+            if (options.LoggingRedactionEnabled)
+            {
+                AddLoggingRedaction(sf, options.LoggingConfigure);
+            }
+
+            if (options.EfCoreAuditEnabled && !options.AuditStoreEnabled)
+            {
+                sf.Services.AddSensitiveFlowEFCore();
+            }
+
+            if (options.AspNetCoreContextEnabled)
+            {
+                sf.UseAspNetCore();
+            }
+
+            if (options.JsonRedactionEnabled)
+            {
+                var jsonRedactionOptions = CreateJsonRedactionOptions(options.JsonRedactionConfigure, sf.Options);
+                sf.UseJsonRedaction(json =>
+                {
+                    json.DefaultMode = jsonRedactionOptions.DefaultMode;
+                    json.NonStringRedactionMode = jsonRedactionOptions.NonStringRedactionMode;
+                    json.RedactedPlaceholder = jsonRedactionOptions.RedactedPlaceholder;
+                    json.Policies = jsonRedactionOptions.Policies;
+                    json.IncludeRedactionMetadata = jsonRedactionOptions.IncludeRedactionMetadata;
+                    json.MaskingStrategies = jsonRedactionOptions.MaskingStrategies;
+                    json.ContextResolver = jsonRedactionOptions.ContextResolver;
+                    json.EnableLazyRedaction = jsonRedactionOptions.EnableLazyRedaction;
+                    json.MetricsCollector = jsonRedactionOptions.MetricsCollector;
+                });
+                ConfigureAspNetCoreJsonRedaction(sf.Services, jsonRedactionOptions);
+            }
+
+            if (options.RetentionEnabled)
+            {
+                sf.Services.AddRetention();
+            }
+
+            if (options.RetentionExecutorEnabled)
+            {
+                sf.Services.AddRetentionExecutor(options.RetentionExecutorConfigure);
+            }
+
+            if (options.ValidationEnabled)
+            {
+                if (options.ValidationConfigure is not null)
+                {
+                    sf.Services.AddSensitiveFlowValidation(options.ValidationConfigure);
+                }
+                else
+                {
+                    sf.Services.AddSensitiveFlowValidation(validation =>
+                    {
+                        validation.RequireAuditStore = options.AuditStoreEnabled;
+                        validation.RequireTokenStore = options.TokenStoreEnabled;
+                        validation.RequireJsonRedaction = options.JsonRedactionEnabled;
+                        validation.RequireRetention = options.RetentionEnabled;
+                    });
+                }
+            }
+
+            if (options.HealthChecksEnabled)
+            {
+                var healthBuilder = sf.Services.AddSensitiveFlowHealthChecks();
+
+                if (options.AuditStoreEnabled)
+                {
+                    healthBuilder.AddAuditStoreCheck();
+                }
+
+                if (options.TokenStoreEnabled)
+                {
+                    healthBuilder.AddTokenStoreCheck();
+                }
+
+                if (options.OutboxEnabled)
+                {
+                    healthBuilder.AddAuditOutboxCheck();
+                }
+            }
+        });
     }
 
     /// <summary>
@@ -259,23 +236,24 @@ public static class SensitiveFlowWebServiceCollectionExtensions
     }
 
     private static void AddLoggingRedaction(
-        IServiceCollection services,
-        Action<SensitiveLoggingOptions>? configure,
+        SensitiveFlowBuilder builder,
+        Action<SensitiveLoggingOptions>? configure)
+    {
+        builder.UseLoggingRedaction(configure);
+        WrapRegisteredLoggerProviders(builder.Services);
+    }
+
+    private static JsonRedactionOptions CreateJsonRedactionOptions(
+        Action<JsonRedactionOptions>? configure,
         SensitiveFlowOptions sensitiveFlowOptions)
     {
-        if (configure is not null)
+        var jsonRedactionOptions = new JsonRedactionOptions
         {
-            services.AddSensitiveFlowLogging(configure);
-        }
-        else
-        {
-            services.AddSensitiveFlowLogging(logging =>
-            {
-                logging.Policies = sensitiveFlowOptions.Policies;
-            });
-        }
-
-        WrapRegisteredLoggerProviders(services);
+            DefaultMode = JsonRedactionMode.Mask,
+            Policies = sensitiveFlowOptions.Policies,
+        };
+        configure?.Invoke(jsonRedactionOptions);
+        return jsonRedactionOptions;
     }
 
     private static void WrapRegisteredLoggerProviders(IServiceCollection services)

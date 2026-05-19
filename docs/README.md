@@ -68,7 +68,9 @@ For data protection workflows:
 
 For advanced composition (per-package control):
 
-1. [Package reference](package-reference.md) — per-package setup matrix with granular `Add*()` calls.
+1. [Getting started / Choosing an entry point](getting-started.md#choosing-an-entry-point)
+2. [Package reference](package-reference.md#registration-entry-points) - `AddSensitiveFlowWeb(...)` composition vs `AddSensitiveFlow(sf => ...)` builder.
+3. [Package reference](package-reference.md) - per-package setup matrix with granular `Add*()` calls.
 
 For AI-assisted implementation:
 

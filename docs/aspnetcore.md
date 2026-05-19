@@ -14,6 +14,13 @@ The pseudonymized token is then read by `HttpAuditContext` and attached to every
 
 ## Registration
 
+For a full ASP.NET Core + EF Core app, start with
+`AddSensitiveFlowWeb(...)` from `SensitiveFlow.AspNetCore.EFCore`; it wires the
+recommended web stack and delegates shared setup to the same builder used by
+package-level registration.
+
+For per-package setup:
+
 > **Recommended:** use the unified builder — `UseAspNetCore()` registers the same services and also wires the rest of the SensitiveFlow stack in the right order:
 >
 > ```csharp
@@ -24,7 +31,7 @@ The pseudonymized token is then read by `HttpAuditContext` and attached to every
 > });
 > ```
 
-If you prefer granular registration:
+If you need the lowest-level granular registration:
 
 ```csharp
 builder.Services.AddSensitiveFlowAspNetCore();

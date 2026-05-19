@@ -26,11 +26,26 @@ This document summarizes each SensitiveFlow package individually: purpose, prima
 | `SensitiveFlow.TestKit` | You implement custom stores or leak tests. | Inherit contract tests. | Contract tests need isolated fresh stores. |
 | `SensitiveFlow.Tool` | You want CI/documentation reports from annotated assemblies. | `dotnet tool install SensitiveFlow.Tool`; run `sensitiveflow scan <assembly-project-or-directory>`. | Project/source inputs are built first, then compiled assemblies are scanned. |
 
+## Registration entry points
+
+SensitiveFlow exposes two complementary setup paths:
+
+| Entry point | Package | Positioning |
+| --- | --- | --- |
+| `AddSensitiveFlowWeb(options => ...)` | `SensitiveFlow.AspNetCore.EFCore` | Install one composition package and call one method for the recommended ASP.NET Core + EF Core stack. |
+| `AddSensitiveFlow(sf => ...)` | `SensitiveFlow.Audit` plus feature packages | Install only the packages you need and compose their `Use*` builder extensions yourself. |
+
+`AddSensitiveFlowWeb` is not a separate implementation track. It uses the same
+builder internally for shared registration, then adds the web-composition
+features that are unique to the high-level package. New package-level builder
+features should be added to the builder first and surfaced through
+`AddSensitiveFlowWeb` only when they belong in the recommended web stack.
+
 ## SensitiveFlow.AspNetCore.EFCore
 
 Purpose:
 
-- **Recommended first package.** Official high-level composition for ASP.NET Core + EF Core apps. Provides a single `AddSensitiveFlowWeb()` entry point that wires the recommended stack: audit, token store, outbox, JSON and logging redaction, EF Core interception, ASP.NET Core context, validation, diagnostics, health checks, anonymization, and retention.
+- **Recommended first package.** Official high-level composition for ASP.NET Core + EF Core apps. Provides a single `AddSensitiveFlowWeb()` entry point that wires the recommended stack: audit, token store, outbox, JSON and logging redaction, EF Core interception, ASP.NET Core context, validation, diagnostics, health checks, anonymization, and retention. The method delegates shared setup to `AddSensitiveFlow(sf => ...)`, so it stays aligned with the granular builder instead of maintaining parallel wiring.
 
 Primary APIs:
 
@@ -79,7 +94,8 @@ app.MapHealthChecks("/health");
 Operational notes:
 
 - This package depends on all other SensitiveFlow packages. Database provider packages remain app-owned, so the same API works with SQL Server, PostgreSQL, SQLite, MySQL, or any EF Core provider.
-- Every `Enable*()` method maps to the corresponding granular extension method (`AddEfCoreAuditStore`, `AddSensitiveFlowEFCore`, etc.).
+- Every `Enable*()` method maps to the corresponding granular extension method or builder shortcut (`UseEfCoreAuditStore`, `UseAspNetCore`, `UseJsonRedaction`, `UseLoggingRedaction`, etc.).
+- `UseEfCoreAuditStore(...)` inside `AddSensitiveFlowWeb` registers the EF Core audit store and the `SensitiveDataAuditInterceptor` together through the shared builder. Calling `EnableEfCoreAudit()` remains supported for explicitness and for scenarios that configure the interceptor without the high-level audit-store option.
 - SensitiveFlow does not create database tables automatically. If the audit/token/outbox tables do not exist, EF Core persistence will fail on first write. That is intentional: schema creation is an app/deployment responsibility.
 - Use migrations, checked-in SQL scripts, or your deployment tooling to create the app tables and SensitiveFlow infrastructure tables before startup.
 - When you outgrow the composition layer, switch to per-package setup for full control.

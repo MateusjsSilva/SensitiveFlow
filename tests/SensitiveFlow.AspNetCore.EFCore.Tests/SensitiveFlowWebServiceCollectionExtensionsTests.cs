@@ -138,6 +138,22 @@ public sealed class SensitiveFlowWebServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddSensitiveFlowWeb_UseEfCoreAuditStore_RegistersInterceptorThroughBuilder()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlowWeb(options =>
+        {
+            options.UseEfCoreAuditStore(audit => audit.UseSqlite("Data Source=:memory:"));
+        });
+
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IAuditStore>().Should().NotBeNull();
+        provider.GetRequiredService<SensitiveDataAuditInterceptor>().Should().NotBeNull();
+    }
+
+    [Fact]
     public void AddSensitiveFlowWeb_EnableJsonRedaction_ConfiguresHttpJsonOptions()
     {
         var services = new ServiceCollection();
