@@ -90,6 +90,8 @@ public class Customer
 
 ```csharp
 using SensitiveFlow.AspNetCore.EFCore.Extensions;
+using SensitiveFlow.Core.Profiles;
+using SensitiveFlow.EFCore.Interceptors;
 
 // Register SensitiveFlow
 builder.Services.AddSensitiveFlowWeb(options =>

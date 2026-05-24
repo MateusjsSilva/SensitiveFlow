@@ -32,6 +32,9 @@ public enum DataCategory
 
     /// <summary>Location data.</summary>
     Location,
+
+    /// <summary>Technical metadata, such as device identifiers, user agents, or diagnostic identifiers.</summary>
+    Technical,
 }
 
 

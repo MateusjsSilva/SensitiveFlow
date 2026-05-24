@@ -52,7 +52,7 @@ Primary APIs:
 - `AddSensitiveFlowWeb(options => { ... })`
 - `UseSensitiveFlow()` (middleware — wraps `UseSensitiveFlowAudit()`)
 - `SensitiveFlowWebOptions` (fluent builder)
-  - `UseProfile(SensitiveFlowProfile profile)` — set security profile (Permissive, Balanced, Strict)
+  - `UseProfile(SensitiveFlowProfile profile)` — set security profile (Development, Balanced, Strict, AuditOnly)
   - `ConfigurePolicies(Action<SensitiveFlowPolicies>)` — override individual category policies beyond the profile
   - `UseEfCoreStores(configureAuditStore, configureTokenStore)` — provider-agnostic shorthand for both stores
   - `UseEfCoreAuditStore(Action<DbContextOptionsBuilder>)` — explicitly configure audit DB
@@ -115,6 +115,7 @@ Primary APIs:
 - Contracts: `IAuditStore`, `IBatchAuditStore`, `IAuditSnapshotStore`, `ITokenStore`, `IPseudonymizer`, `IMasker`, `IAnonymizer`, `IAuditContext`, data-subject request interfaces, audit outbox interfaces.
 - Enums: `DataCategory`, `SensitiveDataCategory`, `DataSensitivity`, `RetentionPolicy`, `AuditOperation`, `AnonymizationType`.
 - Policies/profiles: `SensitiveFlowOptions`, `SensitiveFlowProfile`, `SensitiveFlowPolicyRegistry`.
+- Namespaces: enums live in `SensitiveFlow.Core.Enums`; profiles live in `SensitiveFlow.Core.Profiles`.
 - Discovery/export: `SensitiveDataDiscovery`, `JsonDataExportFormatter`, `CsvDataExportFormatter`.
 - Defaults: `SensitiveFlowDefaults` documents the default profile, redaction marker, anonymization marker, and health-check names.
 - Cache: `SensitiveMemberCache`.
@@ -362,7 +363,7 @@ Purpose:
 Primary APIs:
 
 - `AddSensitiveFlowEFCore()`
-- `SensitiveDataAuditInterceptor`
+- `SensitiveDataAuditInterceptor` (`SensitiveFlow.EFCore.Interceptors`)
 - `NullAuditContext`
 - `AddSensitiveBulkOperations()` (registers cost guard and guard interceptor)
 - `ExecuteUpdateAuditedAsync<TEntity>()` (audited bulk update helper)

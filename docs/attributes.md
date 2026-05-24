@@ -25,6 +25,7 @@ public string Email { get; set; }
 | `JudicialData` | Court records, legal proceedings |
 | `Behavioral` | Browsing history, preferences |
 | `Location` | GPS, IP (raw), address |
+| `Technical` | Device identifiers, user agents, diagnostic identifiers |
 | `Other` | Anything not covered above |
 
 ## SensitiveDataAttribute
@@ -53,6 +54,7 @@ public string DiagnosisCode { get; set; }
 | `SexualOrientation` | Sexual life or orientation |
 | `Financial` | Payment cards, bank credentials |
 | `Criminal` | Criminal records or proceedings |
+| `Network` | Network credentials, access endpoints, exposed IP metadata |
 | `Other` | Any other sensitive category |
 
 ## RetentionDataAttribute

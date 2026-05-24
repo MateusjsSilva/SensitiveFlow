@@ -52,6 +52,8 @@ When you return DTOs from endpoints, **annotate the corresponding properties** t
 
 ```csharp
 using SensitiveFlow.AspNetCore.EFCore.Extensions;
+using SensitiveFlow.Core.Profiles;
+using SensitiveFlow.EFCore.Interceptors;
 
 builder.Services.AddSensitiveFlowWeb(options =>
 {

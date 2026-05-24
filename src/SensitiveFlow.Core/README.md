@@ -59,8 +59,8 @@ Core of the library with attributes, enums, interfaces, and models shared across
   - Alternative to single DataSubjectId when multiple keys are needed
 
 ### Enums
-- **`DataCategory`** — Personal data categories (Contact, Identification, Financial, Biometric, Location, Health, Preference)
-- **`SensitiveDataCategory`** — Sensitive data categories (Credential, Authentication, Financial, Encryption, Token)
+- **`DataCategory`** — Personal data categories (Contact, Identification, Financial, JudicialData, Behavioral, Location, Technical)
+- **`SensitiveDataCategory`** — Sensitive data categories (Financial, Health, Biometric, Genetic, Ethnicity, PoliticalOpinion, ReligiousBelief, SexualOrientation, TradeUnionMembership, Criminal, Network)
 - **`OutputRedactionAction`** — Redaction actions (None, Redact, Mask, Omit, Pseudonymize)
 - **`RedactionContext`** — Contexts where redaction applies
   - ApiResponse, Log, Audit, Export (standard contexts)

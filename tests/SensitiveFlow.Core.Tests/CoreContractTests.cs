@@ -58,7 +58,15 @@ public sealed class CoreContractTests
             nameof(SensitiveDataCategory.PoliticalOpinion),
             nameof(SensitiveDataCategory.ReligiousBelief),
             nameof(SensitiveDataCategory.SexualOrientation),
+            nameof(SensitiveDataCategory.Network),
         ]);
+    }
+
+    [Fact]
+    public void DataCategory_ContainsTechnicalCategory()
+    {
+        var names = Enum.GetNames<DataCategory>();
+        names.Should().Contain(nameof(DataCategory.Technical));
     }
 
     [Fact]

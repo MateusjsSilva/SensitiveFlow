@@ -40,6 +40,9 @@ public enum SensitiveDataCategory
 
     /// <summary>Criminal records or proceedings </summary>
     Criminal,
+
+    /// <summary>Network-sensitive data, such as network credentials, access endpoints, or exposed IP metadata.</summary>
+    Network,
 }
 
 
