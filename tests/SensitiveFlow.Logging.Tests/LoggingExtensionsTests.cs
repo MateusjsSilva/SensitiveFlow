@@ -1,6 +1,8 @@
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
@@ -163,6 +165,52 @@ public sealed class RedactingLoggerProviderTests
         provider.Dispose();
 
         innerProvider.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AddSensitiveFlowLogging_WithIConfiguration_BindsRedactedPlaceholder()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RedactedPlaceholder"] = "[CUSTOM_REDACTED]",
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddSensitiveFlowLogging(configuration);
+
+        var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<SensitiveLoggingOptions>().RedactedPlaceholder
+            .Should().Be("[CUSTOM_REDACTED]");
+    }
+
+    [Fact]
+    public void AddSensitiveFlowLogging_CalledTwice_ReusesOptionsInstance()
+    {
+        // Two registrations from different module boundaries must accumulate, not duplicate.
+        var services = new ServiceCollection();
+        services.AddSensitiveFlowLogging(opt => opt.RedactedPlaceholder = "[FIRST]");
+        services.AddSensitiveFlowLogging(opt => opt.RedactedPlaceholder = "[SECOND]");
+
+        var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<SensitiveLoggingOptions>().RedactedPlaceholder
+            .Should().Be("[SECOND]");
+        // Single descriptor for the options POCO — no orphan singletons left behind.
+        services.Where(d => d.ServiceType == typeof(SensitiveLoggingOptions)).Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void AddSensitiveFlowLogging_ExposesIOptionsForBindingFromConfiguration()
+    {
+        var services = new ServiceCollection();
+        services.AddSensitiveFlowLogging(opt => opt.RedactedPlaceholder = "[X]");
+
+        var provider = services.BuildServiceProvider();
+        var direct = provider.GetRequiredService<SensitiveLoggingOptions>();
+        var wrapped = provider.GetRequiredService<IOptions<SensitiveLoggingOptions>>();
+
+        wrapped.Value.Should().BeSameAs(direct);
     }
 
     private sealed class DisposableProvider : Microsoft.Extensions.Logging.ILoggerProvider

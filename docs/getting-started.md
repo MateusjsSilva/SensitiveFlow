@@ -80,6 +80,37 @@ builder.Services.AddSensitiveFlowWeb(options =>
 });
 ```
 
+### Step 2b - (Optional) Bind the profile from appsettings.json
+
+Both `AddSensitiveFlow` and `AddSensitiveFlowWeb` accept an `IConfiguration`
+section. The fluent callback runs **after** the bind, so programmatic settings
+override anything from configuration.
+
+```json
+// appsettings.json
+{
+  "SensitiveFlow": {
+    "Profile": "Strict"
+  }
+}
+```
+
+```csharp
+builder.Services.AddSensitiveFlowWeb(
+    builder.Configuration.GetSection("SensitiveFlow"),
+    options =>
+    {
+        options.UseEfCoreStores(audit, tokens);
+        options.EnableEfCoreAudit();
+        // ...
+    });
+```
+
+The same overload exists on the granular extensions:
+`AddSensitiveFlowLogging(IConfiguration)`, `AddSensitiveFlowJsonRedaction(IConfiguration)`,
+`AddSensitiveFlowValidation(IConfiguration)`. Unknown profile values keep the
+default — startup does not throw on a bad config string.
+
 ### Step 3 - Wire your DbContext and middleware
 
 ```csharp
@@ -108,6 +139,26 @@ app.MapHealthChecks("/health");
 | Log redaction | `[Sensitive]` markers and annotated members are scrubbed |
 | Startup validation | Verifies configured infrastructure at startup |
 | Health checks | `/health` endpoint monitors audit and token stores |
+
+### Adopting SensitiveFlow in an existing app
+
+The library is designed to drop into apps that already have a DI graph. The
+rules to know:
+
+- **`TryAdd` everywhere it matters.** SensitiveFlow does not overwrite
+  registrations the host already owns (`IPseudonymizer`, `IConnectionMultiplexer`,
+  options POCOs). If your app registered an `HmacPseudonymizer` before
+  composing SensitiveFlow, your registration stays.
+- **Conflict warnings.** When a host-owned registration is detected,
+  `AddSensitiveFlowWeb` records a conflict (`SF-DI-001`, `SF-DI-002`, or
+  `SF-DI-003`) that surfaces as an `ILogger` warning when the app starts.
+- **`AddSensitiveFlow` is idempotent.** Modular apps can call it from each
+  module; the options singleton is reused across calls.
+- **Fail-fast on incoherent wiring.** For example, `AddEfCoreAuditOutbox` now
+  throws if no audit store is registered — silent no-op was a foot-gun.
+
+For architectural examples, see [Vertical Slice sample](../samples/VerticalSlice.Sample/README.md)
+and [Clean Architecture sample](../samples/CleanArchitecture.Sample/README.md).
 
 ### Next steps
 

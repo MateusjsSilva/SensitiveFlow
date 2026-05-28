@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using SensitiveFlow.AspNetCore.Diagnostics;
 using SensitiveFlow.Audit.Decorators;
+using SensitiveFlow.Diagnostics.Conflicts;
 using SensitiveFlow.Audit.EFCore;
 using SensitiveFlow.Audit.EFCore.Extensions;
 using SensitiveFlow.Audit.EFCore.Outbox.Extensions;
@@ -107,8 +107,10 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configure);
 
         // Snapshot what the host already registered so we can report conflicts our TryAdd-based
-        // extensions will silently skip. Only types known to clash with the library are inspected.
-        var conflicts = DetectPreExistingConflicts(services);
+        // extensions will silently skip. Detection lives in SensitiveFlow.Diagnostics so the
+        // SF-DI-*** codes share a home with the SF-CONFIG-*** validator codes.
+        var conflictReport = ResolveOrCreateConflictReport(services);
+        SensitiveFlowConflictDetector.Detect(services, conflictReport);
 
         var options = new SensitiveFlowWebOptions();
 
@@ -123,24 +125,6 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         }
 
         configure(options);
-
-        if (conflicts.Count > 0)
-        {
-            // The conflict report singleton is registered by AddSensitiveFlowAspNetCore (via UseAspNetCore()),
-            // which AddSensitiveFlowWeb always ends up calling when AspNetCoreContextEnabled = true. We register
-            // the report eagerly here so warnings are emitted even when AspNetCoreContext is disabled.
-            var reportDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveFlowConflictReport));
-            var report = reportDescriptor?.ImplementationInstance as SensitiveFlowConflictReport
-                ?? new SensitiveFlowConflictReport();
-            foreach (var (code, message) in conflicts)
-            {
-                report.Add(code, message);
-            }
-            if (reportDescriptor is null)
-            {
-                services.AddSingleton(report);
-            }
-        }
 
         return services.AddSensitiveFlow(sf =>
         {
@@ -294,54 +278,26 @@ public static class SensitiveFlowWebServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Inspects the service collection for registrations of types the library normally
-    /// owns. Returned conflicts are surfaced as warning logs at app start so users notice
-    /// that <c>TryAdd*</c> kept their registration in place (intended behavior, but
-    /// silent without this warning).
+    /// Resolves the existing <see cref="SensitiveFlowConflictReport"/> singleton if the host
+    /// already registered it, otherwise creates and registers one eagerly. Done eagerly here
+    /// (instead of relying on <see cref="AspNetCoreServiceCollectionExtensions.AddSensitiveFlowAspNetCore"/>
+    /// to register it later via TryAdd) so the conflict warnings flow even when the user
+    /// disables <c>EnableAspNetCoreContext()</c>.
     /// </summary>
-    private static List<(string Code, string Message)> DetectPreExistingConflicts(IServiceCollection services)
+    private static SensitiveFlowConflictReport ResolveOrCreateConflictReport(IServiceCollection services)
     {
-        var conflicts = new List<(string Code, string Message)>();
-
-        var pseudonymizerType = Type.GetType("SensitiveFlow.Core.Interfaces.IPseudonymizer, SensitiveFlow.Core");
-        if (pseudonymizerType is not null
-            && services.Any(d => d.ServiceType == pseudonymizerType))
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveFlowConflictReport));
+        if (existing?.ImplementationInstance is SensitiveFlowConflictReport report)
         {
-            conflicts.Add((
-                "SF-DI-001",
-                "A pre-existing IPseudonymizer registration was found. SensitiveFlow will respect it (TryAdd) instead of registering its default. " +
-                "If this is unintentional, remove the prior registration before calling AddSensitiveFlowWeb()."));
+            return report;
         }
 
-        var multiplexerType = Type.GetType("StackExchange.Redis.IConnectionMultiplexer, StackExchange.Redis");
-        if (multiplexerType is not null
-            && services.Any(d => d.ServiceType == multiplexerType))
+        var instance = new SensitiveFlowConflictReport();
+        if (existing is null)
         {
-            conflicts.Add((
-                "SF-DI-002",
-                "A pre-existing IConnectionMultiplexer registration was found. SensitiveFlow will reuse it (TryAdd) instead of opening a second Redis connection. " +
-                "This is the recommended pattern — no action needed unless the prior connection was intended for a different cluster."));
+            services.AddSingleton(instance);
         }
-
-        var auditContextType = Type.GetType("SensitiveFlow.Core.Interfaces.IAuditContext, SensitiveFlow.Core");
-        if (auditContextType is not null)
-        {
-            var nullContextType = Type.GetType("SensitiveFlow.EFCore.Context.NullAuditContext, SensitiveFlow.EFCore");
-            // Existing audit context is fine if it is the library's NullAuditContext fallback —
-            // AddSensitiveFlowAspNetCore unconditionally replaces it later. Only warn on third-party impls.
-            var existingAuditContext = services.FirstOrDefault(d => d.ServiceType == auditContextType);
-            if (existingAuditContext is not null
-                && existingAuditContext.ImplementationType != nullContextType
-                && existingAuditContext.ImplementationInstance?.GetType() != nullContextType)
-            {
-                conflicts.Add((
-                    "SF-DI-003",
-                    "A pre-existing IAuditContext registration was found. AddSensitiveFlowAspNetCore() will REPLACE it with HttpAuditContext. " +
-                    "If you wanted to keep your custom context, do not enable AspNetCoreContext on AddSensitiveFlowWeb()."));
-            }
-        }
-
-        return conflicts;
+        return instance;
     }
 
     private static void ConfigureAspNetCoreJsonRedaction(

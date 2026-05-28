@@ -7,6 +7,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### DX hardening for production integration
+
+This rollup focuses on making the library safe to drop into apps with their own
+DI registrations. The recurring rule: **never silently overwrite the host's
+registrations**, and **fail loudly when the user's wiring is incoherent**.
+
+#### Idempotency
+
+- **`AddSensitiveFlow` is now idempotent.** Calling it from multiple modules
+  reuses the same `SensitiveFlowOptions` singleton instead of producing
+  orphaned instances. Profile/policy mutations accumulate on the shared options.
+- **Options POCOs across packages are idempotent.** `SensitiveFlowAuditMiddlewareOptions`,
+  `SensitiveLoggingOptions`, `SensitiveFlowValidationOptions`, `DtoMappingOptions`,
+  `RoleBasedRedactionOptions`, `HealthAlertingPolicy`, and `AuditAgeTracker` are
+  resolved from the existing singleton when present; the configure callback layers
+  on top instead of replacing.
+
+#### TryAdd for host-owned services
+
+- `TokenStore.EFCore.AddEfCoreTokenStore` now uses `TryAddScoped` for
+  `IPseudonymizer` — no longer overwrites a host-registered `HmacPseudonymizer`.
+- `Anonymization.AddTokenPseudonymizer` is `TryAddScoped`.
+- `Anonymization.AddHmacPseudonymizer` now constructs via factory so future DI
+  hooks (e.g. `ILogger` injection) become possible.
+- `TokenStore.Redis.AddRedisTokenStore(connectionString, ...)` uses
+  `TryAddSingleton<IConnectionMultiplexer>` — reuses the host's existing Redis
+  multiplexer (the recommended StackExchange.Redis pattern) instead of opening a
+  second connection.
+- `AspNetCore.AddSensitiveFlowAspNetCore` registers `SensitiveFlowAspNetCorePipelineDiagnostics`
+  via `TryAddSingleton`. `IAuditContext` is replaced unconditionally (the call's
+  explicit purpose is to install `HttpAuditContext`).
+
+#### Fail-fast on incoherent wiring
+
+- **`AddEfCoreAuditOutbox` now throws `InvalidOperationException`** when called
+  without an `IAuditStore` registration. Previously it would silently no-op the
+  decorator — audit writes would bypass the outbox without warning.
+
+#### IConfiguration binding overloads
+
+New overloads accept `IConfiguration` directly so options can be bound from
+`appsettings.json`:
+
+```csharp
+// In appsettings.json:
+//   { "SensitiveFlow": { "Profile": "Strict" } }
+
+builder.Services.AddSensitiveFlowWeb(
+    builder.Configuration.GetSection("SensitiveFlow"),
+    opts =>
+    {
+        opts.UseEfCoreStores(audit, tokens);
+        opts.EnableJsonRedaction();
+        // ...
+    });
+```
+
+Available on:
+- `AddSensitiveFlow(IConfiguration, Action<SensitiveFlowBuilder>?)` — Audit
+- `AddSensitiveFlowWeb(IConfiguration, Action<SensitiveFlowWebOptions>)` — AspNetCore.EFCore
+- `AddSensitiveFlowLogging(IConfiguration)` — Logging
+- `AddSensitiveFlowJsonRedaction(IConfiguration)` — Json
+- `AddSensitiveFlowValidation(IConfiguration)` — Diagnostics
+
+In all of them the fluent configure callback runs **after** the bind, so
+programmatic settings win over `appsettings.json`. Unknown profile values fall
+back to the default instead of throwing.
+
+#### Conflict warnings via `IStartupFilter`
+
+When `AddSensitiveFlowWeb` detects a host-owned registration that its `TryAdd`
+calls will skip, it records a conflict on a new
+`SensitiveFlow.Diagnostics.Conflicts.SensitiveFlowConflictReport` singleton.
+An `IStartupFilter` replays them as `ILogger` warnings when the app starts
+(logger isn't available at DI-registration time — that's why the report is
+buffered).
+
+The conflict types and reusable `SensitiveFlowConflictDetector.Detect(services, report)`
+live in `SensitiveFlow.Diagnostics` so the `SF-DI-***` codes share a home with
+the `SF-CONFIG-***` validator codes — both surface "what's wrong with this DI
+graph" from one package.
+
+Codes emitted:
+- `SF-DI-001` — pre-existing `IPseudonymizer` registration.
+- `SF-DI-002` — pre-existing `IConnectionMultiplexer` (informational; reuse is
+  the recommended pattern).
+- `SF-DI-003` — pre-existing `IAuditContext` will be **replaced** by
+  `HttpAuditContext` when `AspNetCoreContextEnabled` = true.
+
+#### IOptions<T> exposure for binding compatibility
+
+`SensitiveFlowOptions`, `SensitiveLoggingOptions`, `SensitiveFlowAuditMiddlewareOptions`,
+and `SensitiveFlowValidationOptions` now also resolve as `IOptions<T>` (same
+instance). Apps that use `services.Configure<T>(section)` followed by
+`IOptions<T>` injection see the binding applied to the singleton automatically.
+
+#### Late-registered logger providers
+
+New `WrapAllLoggerProvidersWithRedaction()` extension wraps every
+`ILoggerProvider` currently in the service collection — call it after late
+provider registrations (Serilog, Application Insights, OpenTelemetry) so they
+all receive redaction. The original `WrapRegisteredLoggerProviders` was called
+during `AddSensitiveFlowWeb` and could miss providers added later.
+
+#### New samples
+
+- **`samples/VerticalSlice.Sample`** — Vertical-slice API with a built-in
+  mediator (no MediatR dependency). Each feature is a single file: request,
+  response, validator, handler, endpoint. Demonstrates that slices stay free of
+  SensitiveFlow APIs.
+- **`samples/CleanArchitecture.Sample`** — 4-project Clean Architecture
+  (Domain / Application / Infrastructure / Api). The Api project has **no
+  reference to any SensitiveFlow package**; the dependency is enforced at the
+  csproj level. Infrastructure adapts SensitiveFlow's `IDataSubjectErasureService`
+  to an Application-layer port (`IErasureService`).
+
 ### Added - SensitiveFlow.Audit
 
 - **`SensitiveFlowBuilder` + `AddSensitiveFlow(Action<SensitiveFlowBuilder>)` unified entry point**: Single fluent builder that replaces the scatter of `AddSensitiveFlowCore` / `AddEfCoreAuditStore` / `AddAuditHashChaining` / `AddHmacPseudonymizer` / `AddSensitiveFlowValidation` calls. Each referenced SensitiveFlow package contributes its own builder extensions (`UseEfCoreAuditStore`, `UseHashChaining`, `UseHmacPseudonymizer`, `UseStartupValidation`, etc.), so IntelliSense surfaces only what is actually installed. Existing `Add*` extensions remain as escape hatches.

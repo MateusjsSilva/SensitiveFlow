@@ -145,3 +145,25 @@ when `SensitiveFlowValidationOptions.FailOnError` is `true`, the default):
 - `SF-CONFIG-013`: in-memory audit outbox registered outside Development.
 - `SF-CONFIG-015`: a property carries `[Redaction(... = OutputRedactionAction.Pseudonymize)]` but no `IPseudonymizer` is registered. Register `AddHmacPseudonymizer(secret)` (non-reversible) or `AddTokenPseudonymizer()` with an `ITokenStore` (reversible) — without it, pseudonymized outputs degrade to `[PSEUDONYMIZER_UNAVAILABLE]` at runtime.
 - `SF-CONFIG-FAIL`: code on the exception thrown by `ValidateSensitiveFlow()` when one or more errors are present.
+
+#### DI conflict warnings (logged at startup, never throw)
+
+`AddSensitiveFlowWeb` calls `SensitiveFlowConflictDetector.Detect(...)` (from
+`SensitiveFlow.Diagnostics.Conflicts`) on the service collection, looking for
+host-owned registrations that its `TryAdd*` calls will skip. Findings are
+recorded on a `SensitiveFlowConflictReport` singleton. An `IStartupFilter` in
+the AspNetCore package replays them as `ILogger` warnings when the request
+pipeline is built. The codes are independent from the `SF-CONFIG-*` validator
+codes — they describe *registration order* issues, not invalid configuration.
+
+- `SF-DI-001`: a pre-existing `IPseudonymizer` was found. SensitiveFlow respects
+  it (TryAdd) instead of registering the default. Remove the prior registration
+  if this is unintentional.
+- `SF-DI-002`: a pre-existing `IConnectionMultiplexer` was found.
+  `AddRedisTokenStore` reuses it — the recommended StackExchange.Redis pattern.
+  Informational; no action needed unless the prior connection was meant for a
+  different cluster.
+- `SF-DI-003`: a pre-existing `IAuditContext` was found and will be **replaced**
+  by `HttpAuditContext` when `AspNetCoreContextEnabled = true`. If you wanted to
+  keep your custom context, disable `EnableAspNetCoreContext()` on
+  `AddSensitiveFlowWeb`.

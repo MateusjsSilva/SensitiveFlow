@@ -7,6 +7,7 @@ using SensitiveFlow.AspNetCore.Context;
 using SensitiveFlow.AspNetCore.Diagnostics;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Interfaces;
+using SensitiveFlow.Diagnostics.Conflicts;
 
 namespace SensitiveFlow.AspNetCore.Extensions;
 

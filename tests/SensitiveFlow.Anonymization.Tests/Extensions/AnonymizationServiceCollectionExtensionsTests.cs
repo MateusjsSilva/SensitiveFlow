@@ -175,6 +175,40 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddTokenPseudonymizer_DoesNotOverridePreExistingPseudonymizer()
+    {
+        // Production apps may register a custom IPseudonymizer (e.g. HmacPseudonymizer) and
+        // then accidentally also call AddTokenPseudonymizer through some composed extension.
+        // TryAdd semantics must preserve the host's registration — silently overwriting it
+        // would be a hard-to-debug DX regression.
+        var services = new ServiceCollection();
+        var custom = new FakePseudonymizer();
+        services.AddScoped<IPseudonymizer>(_ => custom);
+
+        services.AddTokenPseudonymizer();
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IPseudonymizer>().Should().BeSameAs(custom);
+    }
+
+    [Fact]
+    public void AddPseudonymizer_DoesOverridePreExistingPseudonymizer()
+    {
+        // Unlike AddTokenPseudonymizer (TryAdd), AddPseudonymizer<T> is an explicit
+        // "I want THIS pseudonymizer" call — it must replace the prior one.
+        var services = new ServiceCollection();
+        services.AddScoped<IPseudonymizer>(_ => new FakePseudonymizer());
+
+        services.AddPseudonymizer<FakePseudonymizer>();
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        // Two scoped registrations: GetServices yields both; GetRequiredService yields the latest.
+        scope.ServiceProvider.GetServices<IPseudonymizer>().Should().HaveCount(2);
+    }
+
+    [Fact]
     public void AddDataSubjectExport_RegistersExporter()
     {
         var services = new ServiceCollection();

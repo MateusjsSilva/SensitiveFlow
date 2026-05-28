@@ -1,8 +1,6 @@
 ﻿# SensitiveFlow
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/logo.png" alt="SensitiveFlow logo" width="200" />
-</p>
+![SensitiveFlow logo](https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/logo.png)
 
 [![CI](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/ci.yml)
 [![Container Tests](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/container-tests.yml/badge.svg)](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/container-tests.yml)
