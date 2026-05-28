@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.Audit.Extensions;
@@ -37,7 +38,25 @@ public static class SensitiveFlowValidationServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Builder shortcut for <see cref="AddSensitiveFlowValidation"/>. Enables startup
+    /// Registers startup validation options bound from the supplied configuration section.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// // appsettings.json
+    /// // { "SensitiveFlow": { "Validation": { "RequireAuditStore": true, "FailOnError": true } } }
+    /// services.AddSensitiveFlowValidation(builder.Configuration.GetSection("SensitiveFlow:Validation"));
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlowValidation(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return services.AddSensitiveFlowValidation(configuration.Bind);
+    }
+
+    /// <summary>
+    /// Builder shortcut for <see cref="AddSensitiveFlowValidation(IServiceCollection, Action{SensitiveFlowValidationOptions})"/>. Enables startup
     /// configuration validation with the supplied options; if none are given, sensible
     /// defaults are used (requires audit store, fails on errors).
     /// </summary>

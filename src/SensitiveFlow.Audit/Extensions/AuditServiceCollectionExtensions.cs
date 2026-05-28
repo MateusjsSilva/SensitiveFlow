@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -6,6 +7,7 @@ using SensitiveFlow.Audit.Implementations;
 using SensitiveFlow.Audit.InMemory;
 using SensitiveFlow.Audit.Outbox;
 using SensitiveFlow.Core.Interfaces;
+using SensitiveFlow.Core.Profiles;
 
 namespace SensitiveFlow.Audit.Extensions;
 
@@ -64,6 +66,52 @@ public static class AuditServiceCollectionExtensions
         var options = SensitiveFlowBuilder.GetOrCreateOptions(services);
         var builder = new SensitiveFlowBuilder(services, options);
         configure(builder);
+        return services;
+    }
+
+    /// <summary>
+    /// Registers SensitiveFlow services and binds <see cref="SensitiveFlowOptions"/> from the
+    /// supplied <see cref="IConfiguration"/> section before the fluent <paramref name="configure"/>
+    /// callback runs.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">
+    /// A section that maps to <see cref="SensitiveFlowOptions"/> (typically
+    /// <c>builder.Configuration.GetSection("SensitiveFlow")</c>).
+    /// </param>
+    /// <param name="configure">Optional fluent configuration applied after binding.</param>
+    /// <example>
+    /// <code>
+    /// // appsettings.json
+    /// // { "SensitiveFlow": { "Profile": "Strict" } }
+    /// builder.Services.AddSensitiveFlow(builder.Configuration.GetSection("SensitiveFlow"), sf =>
+    /// {
+    ///     sf.UseEfCoreAuditStore&lt;AppDbContext&gt;();
+    /// });
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlow(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<SensitiveFlowBuilder>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddSensitiveFlowCore();
+        var options = SensitiveFlowBuilder.GetOrCreateOptions(services);
+
+        // Bind the Profile from configuration (other policy state is set programmatically).
+        // Reading the value lets us call UseProfile() so the policy registry is populated.
+        var profileValue = configuration["Profile"];
+        if (!string.IsNullOrWhiteSpace(profileValue)
+            && Enum.TryParse<SensitiveFlowProfile>(profileValue, ignoreCase: true, out var profile))
+        {
+            options.UseProfile(profile);
+        }
+
+        var builder = new SensitiveFlowBuilder(services, options);
+        configure?.Invoke(builder);
         return services;
     }
 

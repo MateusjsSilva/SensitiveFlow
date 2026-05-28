@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,25 @@ public static class LoggingServiceCollectionExtensions
         this IServiceCollection services,
         string marker = SensitiveFlowDefaults.RedactedPlaceholder)
         => services.AddSensitiveFlowLogging(options => options.RedactedPlaceholder = marker);
+
+    /// <summary>
+    /// Registers SensitiveFlow logging redaction and binds <see cref="SensitiveLoggingOptions"/>
+    /// from the supplied configuration section.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// // appsettings.json
+    /// // { "SensitiveFlow": { "Logging": { "RedactedPlaceholder": "[REDACTED]" } } }
+    /// services.AddSensitiveFlowLogging(builder.Configuration.GetSection("SensitiveFlow:Logging"));
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlowLogging(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return services.AddSensitiveFlowLogging(configuration.Bind);
+    }
 
     /// <summary>
     /// Registers SensitiveFlow logging redaction with explicit options.

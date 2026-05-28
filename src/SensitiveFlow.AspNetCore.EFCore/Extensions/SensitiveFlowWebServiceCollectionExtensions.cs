@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SensitiveFlow.Audit.Decorators;
@@ -66,11 +67,56 @@ public static class SensitiveFlowWebServiceCollectionExtensions
     public static IServiceCollection AddSensitiveFlowWeb(
         this IServiceCollection services,
         Action<SensitiveFlowWebOptions> configure)
+        => AddSensitiveFlowWebCore(services, configuration: null, configure);
+
+    /// <summary>
+    /// Registers the full recommended SensitiveFlow web stack and pre-applies the security
+    /// profile from the supplied configuration section before the fluent <paramref name="configure"/>
+    /// callback runs.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">
+    /// Section that maps to <see cref="SensitiveFlowWebOptions"/>. Currently honoured key:
+    /// <c>Profile</c> (Strict | Balanced | Development | AuditOnly).
+    /// </param>
+    /// <param name="configure">Fluent configuration callback applied after binding.</param>
+    /// <example>
+    /// <code>
+    /// // appsettings.json
+    /// // { "SensitiveFlow": { "Profile": "Strict" } }
+    /// builder.Services.AddSensitiveFlowWeb(builder.Configuration.GetSection("SensitiveFlow"), opt =>
+    /// {
+    ///     opt.UseEfCoreStores(...);
+    ///     opt.EnableJsonRedaction();
+    /// });
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlowWeb(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<SensitiveFlowWebOptions> configure)
+        => AddSensitiveFlowWebCore(services, configuration, configure);
+
+    private static IServiceCollection AddSensitiveFlowWebCore(
+        IServiceCollection services,
+        IConfiguration? configuration,
+        Action<SensitiveFlowWebOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
         var options = new SensitiveFlowWebOptions();
+
+        if (configuration is not null)
+        {
+            var profileValue = configuration["Profile"];
+            if (!string.IsNullOrWhiteSpace(profileValue)
+                && Enum.TryParse<SensitiveFlowProfile>(profileValue, ignoreCase: true, out var profile))
+            {
+                options.UseProfile(profile);
+            }
+        }
+
         configure(options);
 
         return services.AddSensitiveFlow(sf =>

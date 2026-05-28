@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using SensitiveFlow.Audit.Extensions;
@@ -55,6 +56,29 @@ public static class JsonRedactionExtensions
             services.AddOptions<JsonRedactionOptions>();
         }
 
+        return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="JsonRedactionOptions"/> in DI and binds them from the supplied
+    /// configuration section. Resolve via <see cref="IOptions{TOptions}"/> to apply the
+    /// configuration to your serializer.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// // appsettings.json
+    /// // { "SensitiveFlow": { "JsonRedaction": { "DefaultMode": "Mask" } } }
+    /// services.AddSensitiveFlowJsonRedaction(builder.Configuration.GetSection("SensitiveFlow:JsonRedaction"));
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlowJsonRedaction(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.Configure<JsonRedactionOptions>(configuration);
         return services;
     }
 
