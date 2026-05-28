@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/sensitiveflow.appsettings.schema.json",
+  "title": "SensitiveFlow appsettings.json fragment",
+  "description": "JSON schema for the \"SensitiveFlow\" section of an ASP.NET Core appsettings.json. Provides autocomplete + validation in IDEs that honour $schema (VS Code, Rider, Visual Studio).",
+  "type": "object",
+  "properties": {
+    "SensitiveFlow": {
+      "type": "object",
+      "description": "Top-level SensitiveFlow configuration. Bind from this section via builder.Configuration.GetSection(\"SensitiveFlow\").",
+      "additionalProperties": false,
+      "properties": {
+        "Profile": {
+          "type": "string",
+          "enum": ["Development", "Balanced", "Strict", "AuditOnly"],
+          "default": "Balanced",
+          "description": "Security profile applied at startup. Balanced is the recommended default; Strict adds OmitInJson + RequireAudit to every category; Development relaxes the rules for local dev; AuditOnly disables redaction and only writes the audit trail."
+        },
+        "Logging": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Maps to SensitiveLoggingOptions. Used by services.AddSensitiveFlowLogging(configuration.GetSection(\"SensitiveFlow:Logging\")).",
+          "properties": {
+            "RedactedPlaceholder": {
+              "type": "string",
+              "minLength": 1,
+              "default": "[REDACTED]",
+              "description": "Marker substituted for redacted values in log output. Must be non-empty (validated at startup)."
+            },
+            "RedactAnnotatedObjects": {
+              "type": "boolean",
+              "default": true,
+              "description": "When true, properties annotated with [PersonalData] / [SensitiveData] are auto-redacted in structured logs without requiring [Sensitive] markers in the log template."
+            },
+            "DefaultAnnotatedMemberAction": {
+              "type": "string",
+              "enum": ["None", "Mask", "Redact", "Omit", "Pseudonymize"],
+              "default": "Redact",
+              "description": "Fallback action for annotated members when no contextual rule applies."
+            }
+          }
+        },
+        "JsonRedaction": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Maps to JsonRedactionOptions. Used by services.AddSensitiveFlowJsonRedaction(configuration.GetSection(\"SensitiveFlow:JsonRedaction\")).",
+          "properties": {
+            "DefaultMode": {
+              "type": "string",
+              "enum": ["Mask", "Redacted", "Omit"],
+              "default": "Mask",
+              "description": "Default JSON redaction mode applied to annotated properties without their own [JsonRedaction] override."
+            },
+            "RedactedPlaceholder": {
+              "type": "string",
+              "minLength": 1,
+              "default": "[REDACTED]",
+              "description": "Replacement string used by JsonRedactionMode.Redacted and as placeholder for non-string values when NonStringRedactionMode = Placeholder. Must be non-empty (validated at startup)."
+            },
+            "NonStringRedactionMode": {
+              "type": "string",
+              "enum": ["Null", "Placeholder"],
+              "default": "Null",
+              "description": "How annotated non-string values (numbers, dates, booleans, collections) are represented when redacted."
+            },
+            "IncludeRedactionMetadata": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, redacted values become objects { \"__redacted__\": true, \"type\": \"...\", \"action\": \"...\" } so API consumers can detect that a field was redacted."
+            },
+            "EnableLazyRedaction": {
+              "type": "boolean",
+              "default": false,
+              "description": "Defers redaction to actual serialization time. Useful for large object graphs where many annotated properties are never written."
+            }
+          }
+        },
+        "Validation": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Maps to SensitiveFlowValidationOptions. Used by services.AddSensitiveFlowValidation(configuration.GetSection(\"SensitiveFlow:Validation\")).",
+          "properties": {
+            "RequireAuditStore": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, startup validation fails if no IAuditStore is registered (SF-CONFIG-001)."
+            },
+            "RequireTokenStore": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, startup validation fails if no durable ITokenStore is registered (SF-CONFIG-002)."
+            },
+            "RequireJsonRedaction": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, startup validation warns if JsonRedactionOptions are not registered (SF-CONFIG-004)."
+            },
+            "RequireRetention": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, startup validation warns if no retention services are detected (SF-CONFIG-005)."
+            },
+            "FailOnError": {
+              "type": "boolean",
+              "default": true,
+              "description": "When true, ValidateSensitiveFlow() throws SensitiveFlowConfigurationException on any Error-severity diagnostic. Set to false to receive the report without throwing."
+            }
+          }
+        }
+      }
+    }
+  }
+}

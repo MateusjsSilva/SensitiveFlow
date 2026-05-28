@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using SensitiveFlow.Audit.Decorators;
 using SensitiveFlow.Diagnostics.Conflicts;
@@ -265,6 +266,9 @@ public static class SensitiveFlowWebServiceCollectionExtensions
                     json.MetricsCollector = jsonRedactionOptions.MetricsCollector;
                 });
                 ConfigureAspNetCoreJsonRedaction(sf.Services, jsonRedactionOptions);
+                // Endpoint filter available to opt-in callers via MapXxx().AddSensitiveFlowRedaction().
+                // TryAdd so a host that already registered a custom variant wins.
+                sf.Services.TryAddSingleton<EndpointFilters.SensitiveFlowRedactionEndpointFilter>();
             }
 
             if (options.RetentionEnabled)

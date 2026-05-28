@@ -111,6 +111,40 @@ provider registrations (Serilog, Application Insights, OpenTelemetry) so they
 all receive redaction. The original `WrapRegisteredLoggerProviders` was called
 during `AddSensitiveFlowWeb` and could miss providers added later.
 
+#### Endpoint filter for per-route redaction
+
+New `SensitiveFlowRedactionEndpointFilter` (registered as singleton by
+`AddSensitiveFlowWeb` when `EnableJsonRedaction()` is on). The filter unwraps
+`IValueHttpResult<T>` results and re-emits them through a `JsonSerializerOptions`
+instance that carries the redaction modifier. Attach via
+`endpoints.MapGroup("/api").AddSensitiveFlowRedaction()` when an endpoint
+sidesteps the host serializer (custom `JsonSerializerOptions` per call).
+
+The default `ConfigureHttpJsonOptions` pipeline already covers `Results.Ok(obj)`
+— the filter is the safety net for endpoints that build their own options.
+
+#### CLI: `sensitiveflow list-codes`
+
+New subcommand prints every documented `SF-CONFIG-***`, `SF-DI-***`,
+`SF-CLI-***`, and `SF1010-1012` code with severity and a one-line summary. The
+usage banner now lists `list-codes` alongside `scan`.
+
+#### Snapshot tests for diagnostic messages
+
+User-visible messages from `SensitiveFlowConfigurationValidator` and
+`SensitiveFlowConflictDetector` are now locked down with exact-string
+assertions. Wording changes are intentional contract changes and have to be
+acknowledged in the test file (and in this CHANGELOG under "Diagnostic message
+changes" going forward).
+
+#### IDE autocomplete for appsettings.json
+
+Published JSON schema at
+`https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/sensitiveflow.appsettings.schema.json`.
+Reference it from your `appsettings.json` `"$schema"` field to get IntelliSense
+on the `"SensitiveFlow"` section in VS Code, Rider, and Visual Studio. Both
+sample apps now reference the schema.
+
 #### One-line wire-up
 
 `AddSensitiveFlowQuickstart(audit, tokens, profile = Balanced)` — provider-agnostic

@@ -1,6 +1,6 @@
 ﻿# SensitiveFlow
 
-![SensitiveFlow logo](https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/logo.png)
+![SensitiveFlow logo](https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/logo-readme.png)
 
 [![CI](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/ci.yml)
 [![Container Tests](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/container-tests.yml/badge.svg)](https://github.com/MateusjsSilva/SensitiveFlow/actions/workflows/container-tests.yml)

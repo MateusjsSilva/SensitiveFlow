@@ -20,9 +20,19 @@ public static class SensitiveFlowToolRunner
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(host);
 
+        // Routing — current commands:
+        //   scan <target> [out]   — discover annotated members in a project/assembly tree
+        //   list-codes            — print every documented SF-CONFIG-/SF-DI- code with its severity
+        if (args.Length >= 1 && string.Equals(args[0], "list-codes", StringComparison.OrdinalIgnoreCase))
+        {
+            return PrintCodes(output);
+        }
+
         if (args.Length < 2 || !string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
         {
-            error.WriteLine("Usage: sensitiveflow scan <assembly-project-or-directory> [output-directory]");
+            error.WriteLine("Usage:");
+            error.WriteLine("  sensitiveflow scan <assembly-project-or-directory> [output-directory]");
+            error.WriteLine("  sensitiveflow list-codes");
             return 2;
         }
 
@@ -221,6 +231,54 @@ public static class SensitiveFlowToolRunner
     }
 
     private sealed record BuildSourceResult(int ExitCode, string? ScanPath);
+
+    /// <summary>
+    /// Prints every documented SensitiveFlow diagnostic code with severity and one-line summary.
+    /// Source of truth for the codes is the source files in <c>SensitiveFlow.Diagnostics</c>; we
+    /// keep the list here too because the CLI ships without a runtime dependency on Diagnostics —
+    /// users running the tool against a built solution may not have it loaded.
+    /// </summary>
+    private static int PrintCodes(TextWriter output)
+    {
+        output.WriteLine("SensitiveFlow diagnostic codes");
+        output.WriteLine("==============================");
+        output.WriteLine();
+        output.WriteLine("SF-CONFIG-*** — configuration validator (run via services.ValidateSensitiveFlow())");
+        output.WriteLine("---------------------------------------------------------------------------------");
+        output.WriteLine("SF-CONFIG-001  Error    No IAuditStore registered (when RequireAuditStore=true)");
+        output.WriteLine("SF-CONFIG-002  Error    No durable ITokenStore registered (when RequireTokenStore=true)");
+        output.WriteLine("SF-CONFIG-003  Warning  IPseudonymizer registered without ITokenStore (reversible only)");
+        output.WriteLine("SF-CONFIG-004  Warning  JsonRedaction required but JsonRedactionOptions not found");
+        output.WriteLine("SF-CONFIG-005  Warning  Retention required but no retention services detected");
+        output.WriteLine("SF-CONFIG-006  Warning  Policies require audit but no IAuditStore found");
+        output.WriteLine("SF-CONFIG-007  Warning  Policies configure JSON redaction but JsonRedactionOptions missing");
+        output.WriteLine("SF-CONFIG-008  Warning  Policies configure log masking but ISensitiveValueRedactor missing");
+        output.WriteLine("SF-CONFIG-009  Warning  EF Core interceptor registered without IAuditStore");
+        output.WriteLine("SF-CONFIG-010  Warning  Retention annotations found without RetentionExecutor/handlers");
+        output.WriteLine("SF-CONFIG-011  Warning  ASP.NET Core services registered but UseSensitiveFlowAudit() missing");
+        output.WriteLine("SF-CONFIG-012  Warning  Audit middleware ran after authentication");
+        output.WriteLine("SF-CONFIG-013  Warning  In-memory audit outbox configured outside Development");
+        output.WriteLine("SF-CONFIG-014  Error    IDurableAuditOutbox registered without IAuditOutboxPublisher");
+        output.WriteLine("SF-CONFIG-015  Warning  Property declares Pseudonymize but no IPseudonymizer is registered");
+        output.WriteLine("SF-CONFIG-FAIL Error    Thrown by ValidateSensitiveFlow() when any error diagnostics fire");
+        output.WriteLine();
+        output.WriteLine("SF-DI-*** — DI conflict detector (run by AddSensitiveFlowWeb, logged via IStartupFilter)");
+        output.WriteLine("-----------------------------------------------------------------------------------------");
+        output.WriteLine("SF-DI-001      Warning  Pre-existing IPseudonymizer registration found (TryAdd skipped)");
+        output.WriteLine("SF-DI-002      Info     Pre-existing IConnectionMultiplexer reused (recommended pattern)");
+        output.WriteLine("SF-DI-003      Warning  Pre-existing IAuditContext WILL BE REPLACED by HttpAuditContext");
+        output.WriteLine();
+        output.WriteLine("SF-CLI-*** — CLI scan");
+        output.WriteLine("---------------------");
+        output.WriteLine("SF-CLI-001     Warning  AddInMemoryAuditOutbox() found outside #if DEBUG");
+        output.WriteLine();
+        output.WriteLine("SF1010-1012 — Roslyn analyzer (compile-time)");
+        output.WriteLine("--------------------------------------------");
+        output.WriteLine("SF1010         Warning  AddEfCoreAuditOutbox before AddEfCoreAuditStore in same method");
+        output.WriteLine("SF1011         Warning  AddCachingTokenStore before AddTokenStore in same method");
+        output.WriteLine("SF1012         Warning  AddAuditStoreRetry before AddAuditStore in same method");
+        return 0;
+    }
 }
 
 internal interface ISensitiveFlowToolHost

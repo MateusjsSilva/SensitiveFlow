@@ -17,7 +17,7 @@ MAJOR.MINOR.PATCH-preview.N
 | `1.0.0-preview.3` | Hardening: DB compatibility, fail-fast validation, DX               |
 | `1.0.0-preview.4` | Audit hash chain, DI deadlock fix, audit-details markers, DX        |
 | `1.0.0-preview.5` | DX stabilization: startup validation, error didactics, polish       |
-| `1.0.0-preview.6` | Production-integration DX: idempotent `AddSensitiveFlow`, `TryAdd` for host-owned services, `AddEfCoreAuditOutbox` fail-fast, `IConfiguration` overloads, `SF-DI-00x` conflict warnings via `IStartupFilter`, `AddSensitiveFlowQuickstart` one-liner, `IValidateOptions<T>` fail-fast, source-gen discovery index, analyzers `SF1010`/`SF1011`/`SF1012` for DI call order, Vertical Slice + Clean Architecture samples |
+| `1.0.0-preview.6` | Production-integration DX: idempotent `AddSensitiveFlow`, `TryAdd` for host-owned services, `AddEfCoreAuditOutbox` fail-fast, `IConfiguration` overloads, `SF-DI-00x` conflict warnings via `IStartupFilter`, `AddSensitiveFlowQuickstart` one-liner, `IValidateOptions<T>` fail-fast, source-gen discovery index, analyzers `SF1010`/`SF1011`/`SF1012` for DI call order, redaction `IEndpointFilter`, CLI `list-codes`, appsettings JSON schema, Vertical Slice + Clean Architecture samples |
 | `1.0.0`           | First stable release                                                |
 
 **While in preview:**

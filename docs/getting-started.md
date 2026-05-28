@@ -19,6 +19,25 @@ The runnable samples in this repository target .NET 10. Use the .NET 10 SDK when
 running `samples/QuickStart.Sample`, `samples/MinimalApi.Sample`, or
 `samples/WebApi.Sample`.
 
+### One-line setup (fastest path)
+
+If you just want safe defaults, the single call below wires the whole stack —
+audit, JSON redaction, log redaction, EF Core interception, ASP.NET Core context,
+data-subject export/erasure, validation, and health checks:
+
+```csharp
+builder.Services.AddSensitiveFlowQuickstart(
+    audit  => audit.UseSqlServer(builder.Configuration.GetConnectionString("Audit")),
+    tokens => tokens.UseSqlServer(builder.Configuration.GetConnectionString("Tokens")));
+```
+
+The two callbacks let you pick any EF Core provider (SqlServer, Sqlite, PostgreSQL,
+MySql, etc.) — `AddSensitiveFlowQuickstart` does not assume one. The third optional
+argument is the security profile, defaulting to `Balanced`.
+
+Apps that need to enable/disable individual features keep using
+`AddSensitiveFlowWeb(options => ...)` — see Step 2 below.
+
 ### Step 1 - Annotate your entities and DTOs
 
 Annotate your domain entities:
@@ -78,6 +97,22 @@ builder.Services.AddSensitiveFlowWeb(options =>
     // options.EnableRetention().EnableRetentionExecutor();
     // options.EnableDataSubjectExport().EnableDataSubjectErasure();
 });
+```
+
+### IDE autocomplete for appsettings.json
+
+A JSON schema is published at
+`https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/sensitiveflow.appsettings.schema.json`.
+Reference it from your `appsettings.json` to get IntelliSense + validation in VS Code,
+Rider, and Visual Studio when editing the `"SensitiveFlow"` section:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/MateusjsSilva/SensitiveFlow/main/assets/sensitiveflow.appsettings.schema.json",
+  "SensitiveFlow": {
+    "Profile": "Balanced"
+  }
+}
 ```
 
 ### Step 2b - (Optional) Bind the profile from appsettings.json
