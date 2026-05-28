@@ -317,6 +317,19 @@ public sealed class SensitiveMemberGenerator : IIncrementalGenerator
         }
 
         sb.AppendLine("            });");
+        sb.AppendLine();
+        // Register the assembly-scoped index used by SensitiveDataDiscovery.Scan to skip the
+        // reflection enumeration of all types. Per-type attribute reads are still reflection-based —
+        // we only short-circuit the GetTypes() enumeration step here.
+        sb.AppendLine("        global::SensitiveFlow.Core.Discovery.SensitiveDataDiscoveryIndex.RegisterAssembly(");
+        sb.AppendLine("            typeof(SensitiveFlowGeneratedMetadata).Assembly,");
+        sb.AppendLine("            new global::System.Type[]");
+        sb.AppendLine("            {");
+        foreach (var entry in entries)
+        {
+            sb.AppendLine($"                typeof({entry.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}),");
+        }
+        sb.AppendLine("            });");
         sb.AppendLine("    }");
         sb.AppendLine("}");
 

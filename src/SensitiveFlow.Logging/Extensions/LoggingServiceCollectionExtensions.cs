@@ -69,6 +69,11 @@ public static class LoggingServiceCollectionExtensions
             services.TryAddSingleton<Microsoft.Extensions.Options.IOptions<SensitiveLoggingOptions>>(
                 _ => Microsoft.Extensions.Options.Options.Create(options));
         }
+        // Fail-fast validator. Registered as TryAddEnumerable so multiple registrations from
+        // different module boundaries don't multiply the validator instance.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.Extensions.Options.IValidateOptions<SensitiveLoggingOptions>,
+            SensitiveLoggingOptionsValidator>());
         // Capture marker via factory so a redactor produced on first registration honours
         // any placeholder mutation made by a later configure callback.
         services.TryAddSingleton<ISensitiveValueRedactor>(sp =>

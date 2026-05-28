@@ -57,4 +57,31 @@ internal static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Properties annotated with [PersonalData] or [SensitiveData] must explicitly declare how they should be redacted in each context (API response, logs, audit, export). Without [Redaction], the default is OutputRedactionAction.None, meaning the full PII value is exposed everywhere, defeating the purpose of marking it sensitive.");
+
+    public static readonly DiagnosticDescriptor DecoratorBeforeStore = new(
+        id: "SF1010",
+        title: "AddEfCoreAuditOutbox must be called after AddEfCoreAuditStore",
+        messageFormat: "'{0}' is called before '{1}' in the same method — the {2} decorator depends on the store registration and will fail at startup",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Decorator extensions wrap an existing IAuditStore registration. When called before the registration the decorator either throws InvalidOperationException at startup (post-DX-hardening) or silently no-ops (older versions). Move the store registration above the decorator call.");
+
+    public static readonly DiagnosticDescriptor CachingTokenStoreBeforeTokenStore = new(
+        id: "SF1011",
+        title: "AddCachingTokenStore must be called after AddTokenStore / AddEfCoreTokenStore",
+        messageFormat: "'{0}' is called before '{1}' in the same method — caching decorator has nothing to wrap and will throw at startup",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "AddCachingTokenStore decorates an existing ITokenStore registration. When called before the store, AddCachingTokenStore throws InvalidOperationException at app start.");
+
+    public static readonly DiagnosticDescriptor RetryBeforeStore = new(
+        id: "SF1012",
+        title: "AddAuditStoreRetry must be called after AddAuditStore / AddEfCoreAuditStore",
+        messageFormat: "'{0}' is called before '{1}' in the same method — retry decorator has nothing to wrap and will throw at startup",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "AddAuditStoreRetry decorates an existing IAuditStore registration. When called before the store, AddAuditStoreRetry throws InvalidOperationException at app start.");
 }

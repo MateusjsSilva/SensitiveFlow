@@ -16,6 +16,12 @@ public static class SensitiveDataDiscovery
     }
 
     /// <summary>Scans assemblies for annotated fields and properties.</summary>
+    /// <remarks>
+    /// When an assembly was processed by the SensitiveFlow source generator the candidate
+    /// type list is read from <see cref="SensitiveDataDiscoveryIndex"/> instead of via reflection.
+    /// Reflection is the per-member fallback for attribute reads and for assemblies that don't
+    /// ship the generator.
+    /// </remarks>
     public static SensitiveDataDiscoveryReport Scan(IEnumerable<Assembly> assemblies)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -23,7 +29,10 @@ public static class SensitiveDataDiscovery
         var entries = new List<SensitiveDataDiscoveryEntry>();
         foreach (var assembly in assemblies)
         {
-            foreach (var type in assembly.GetTypes().Where(static t => !t.IsGenericTypeDefinition))
+            var typesToScan = SensitiveDataDiscoveryIndex.TryGetTypes(assembly)
+                ?? (IEnumerable<Type>)assembly.GetTypes();
+
+            foreach (var type in typesToScan.Where(static t => !t.IsGenericTypeDefinition))
             {
                 foreach (var member in type.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
                 {

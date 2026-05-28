@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Enums;
@@ -55,6 +56,12 @@ public static class JsonRedactionExtensions
         {
             services.AddOptions<JsonRedactionOptions>();
         }
+
+        // Fail-fast validator. TryAddEnumerable prevents duplicate registration when callers
+        // compose this method through both the granular and Web-level entry points.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.Extensions.Options.IValidateOptions<JsonRedactionOptions>,
+            JsonRedactionOptionsValidator>());
 
         return services;
     }

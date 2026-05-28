@@ -71,6 +71,58 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         => AddSensitiveFlowWebCore(services, configuration: null, configure);
 
     /// <summary>
+    /// One-line wire-up: registers the full SensitiveFlow web stack with the recommended defaults
+    /// (Balanced profile, EF Core audit + token stores via the caller-supplied provider, JSON +
+    /// logging redaction, EF Core interception, ASP.NET Core context, validation, health checks).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureAuditStore">
+    /// Configures the audit store's <see cref="DbContextOptionsBuilder"/> — pass the EF Core
+    /// provider extension the application uses (SqlServer, Sqlite, PostgreSQL, MySql, etc.).
+    /// </param>
+    /// <param name="configureTokenStore">
+    /// Configures the token store's <see cref="DbContextOptionsBuilder"/>. Same provider choice
+    /// as <paramref name="configureAuditStore"/> usually applies.
+    /// </param>
+    /// <param name="profile">Security profile. Defaults to <see cref="SensitiveFlowProfile.Balanced"/>.</param>
+    /// <remarks>
+    /// Apps that need finer control should call <see cref="AddSensitiveFlowWeb(IServiceCollection, Action{SensitiveFlowWebOptions})"/>
+    /// directly and pick which features to enable. This helper is the "I just want safe defaults" path.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// // Single line, any EF Core provider:
+    /// builder.Services.AddSensitiveFlowQuickstart(
+    ///     audit  => audit.UseSqlServer(builder.Configuration.GetConnectionString("Audit")),
+    ///     tokens => tokens.UseSqlServer(builder.Configuration.GetConnectionString("Tokens")));
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddSensitiveFlowQuickstart(
+        this IServiceCollection services,
+        Action<DbContextOptionsBuilder> configureAuditStore,
+        Action<DbContextOptionsBuilder> configureTokenStore,
+        SensitiveFlowProfile profile = SensitiveFlowProfile.Balanced)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configureAuditStore);
+        ArgumentNullException.ThrowIfNull(configureTokenStore);
+
+        return services.AddSensitiveFlowWeb(options =>
+        {
+            options.UseProfile(profile);
+            options.UseEfCoreStores(configureAuditStore, configureTokenStore);
+            options.EnableJsonRedaction();
+            options.EnableLoggingRedaction();
+            options.EnableEfCoreAudit();
+            options.EnableAspNetCoreContext();
+            options.EnableDataSubjectExport();
+            options.EnableDataSubjectErasure();
+            options.EnableValidation();
+            options.EnableHealthChecks();
+        });
+    }
+
+    /// <summary>
     /// Registers the full recommended SensitiveFlow web stack and pre-applies the security
     /// profile from the supplied configuration section before the fluent <paramref name="configure"/>
     /// callback runs.

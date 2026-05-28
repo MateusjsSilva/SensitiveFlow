@@ -111,6 +111,53 @@ provider registrations (Serilog, Application Insights, OpenTelemetry) so they
 all receive redaction. The original `WrapRegisteredLoggerProviders` was called
 during `AddSensitiveFlowWeb` and could miss providers added later.
 
+#### One-line wire-up
+
+`AddSensitiveFlowQuickstart(audit, tokens, profile = Balanced)` — provider-agnostic
+single-call composition for the most common setup. Accepts the host's choice of
+EF Core provider (SqlServer, Sqlite, PostgreSQL, MySql, …) via two
+`Action<DbContextOptionsBuilder>` callbacks, then enables audit, JSON redaction,
+logging redaction, EF Core interception, ASP.NET Core context, data-subject
+export/erasure, validation, and health checks. Apps that need finer control keep
+using `AddSensitiveFlowWeb(...)` directly.
+
+#### Fail-fast options validation
+
+New `IValidateOptions<T>` implementations reject configuration that would make
+redaction silently broken at runtime:
+
+- `SensitiveLoggingOptionsValidator` — rejects empty `RedactedPlaceholder`.
+- `JsonRedactionOptionsValidator` — rejects empty `RedactedPlaceholder`.
+
+Validators are registered via `TryAddEnumerable` so the same module composed
+multiple times doesn't multiply validator instances. Triggered via the
+`IOptions<T>` resolution path; opt in to startup-time validation by calling
+`OptionsBuilder.ValidateOnStart()` on top.
+
+#### Source-generated discovery index
+
+The `SensitiveFlow.SourceGenerators` package now also emits a
+`SensitiveDataDiscoveryIndex.RegisterAssembly(...)` call from its
+`ModuleInitializer`, providing the per-assembly list of annotated types.
+`SensitiveDataDiscovery.Scan(assembly)` consults this index before falling
+back to `Assembly.GetTypes()`. In large apps this avoids enumerating thousands
+of irrelevant types per startup scan; the fallback ensures behaviour is
+unchanged for assemblies that don't ship the generator.
+
+#### Analyzers — DI call order
+
+Three new analyzers detect decorator extensions called before the registration
+they wrap, when both calls live in the same method body:
+
+- `SF1010` — `AddEfCoreAuditOutbox` before `AddEfCoreAuditStore` / `AddAuditStore`.
+- `SF1011` — `AddCachingTokenStore` before `AddTokenStore` / `AddEfCoreTokenStore` /
+  `AddRedisTokenStore`.
+- `SF1012` — `AddAuditStoreRetry` before `AddAuditStore` / `AddEfCoreAuditStore`.
+
+Same-method analysis only — cross-method registration flows aren't tracked
+(suppress the warning where intentional). All three default to `Warning`
+severity.
+
 #### New samples
 
 - **`samples/VerticalSlice.Sample`** — Vertical-slice API with a built-in
