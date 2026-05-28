@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.Anonymization.Pseudonymizers;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.TokenStore.EFCore.Stores;
@@ -33,7 +34,10 @@ public static class TokenStoreEFCoreServiceCollectionExtensions
             new EfCoreTokenStore<TokenDbContext>(
                 sp.GetRequiredService<IDbContextFactory<TokenDbContext>>(),
                 static ctx => ctx.TokenMappings));
-        services.AddScoped<IPseudonymizer, TokenPseudonymizer>();
+        // TryAdd: do not silently overwrite a user-registered IPseudonymizer (e.g. HmacPseudonymizer)
+        // already in the container. Apps that explicitly want TokenPseudonymizer should call
+        // AddTokenPseudonymizer() to be explicit, or remove the prior registration first.
+        services.TryAddScoped<IPseudonymizer, TokenPseudonymizer>();
 
         return services;
     }
@@ -55,7 +59,10 @@ public static class TokenStoreEFCoreServiceCollectionExtensions
         services.AddSingleton<ITokenStore>(sp =>
             new EfCoreTokenStore<TContext>(
                 sp.GetRequiredService<IDbContextFactory<TContext>>()));
-        services.AddScoped<IPseudonymizer, TokenPseudonymizer>();
+        // TryAdd: do not silently overwrite a user-registered IPseudonymizer (e.g. HmacPseudonymizer)
+        // already in the container. Apps that explicitly want TokenPseudonymizer should call
+        // AddTokenPseudonymizer() to be explicit, or remove the prior registration first.
+        services.TryAddScoped<IPseudonymizer, TokenPseudonymizer>();
 
         return services;
     }

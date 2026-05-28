@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Profiles;
@@ -32,11 +33,26 @@ public static class LoggingServiceCollectionExtensions
         this IServiceCollection services,
         Action<SensitiveLoggingOptions>? configure)
     {
-        var options = new SensitiveLoggingOptions();
+        ArgumentNullException.ThrowIfNull(services);
+
+        // Idempotent: reuse the existing options instance across multiple registrations.
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveLoggingOptions));
+        var options = existing?.ImplementationInstance as SensitiveLoggingOptions
+            ?? new SensitiveLoggingOptions();
         configure?.Invoke(options);
 
-        services.AddSingleton(options);
-        services.AddSingleton<ISensitiveValueRedactor>(new DefaultSensitiveValueRedactor(options.RedactedPlaceholder));
+        if (existing is null)
+        {
+            services.AddSingleton(options);
+            // Expose IOptions<T> for callers that bind from IConfiguration.GetSection("SensitiveFlow:Logging")
+            // — services.Configure<SensitiveLoggingOptions>(section) then registers under IOptions<> too.
+            services.TryAddSingleton<Microsoft.Extensions.Options.IOptions<SensitiveLoggingOptions>>(
+                _ => Microsoft.Extensions.Options.Options.Create(options));
+        }
+        // Capture marker via factory so a redactor produced on first registration honours
+        // any placeholder mutation made by a later configure callback.
+        services.TryAddSingleton<ISensitiveValueRedactor>(sp =>
+            new DefaultSensitiveValueRedactor(sp.GetRequiredService<SensitiveLoggingOptions>().RedactedPlaceholder));
         return services;
     }
 

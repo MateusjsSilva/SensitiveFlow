@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.Audit.Extensions;
 using SensitiveFlow.Core.Exceptions;
 using SensitiveFlow.Core.Profiles;
@@ -17,10 +18,21 @@ public static class SensitiveFlowValidationServiceCollectionExtensions
         Action<SensitiveFlowValidationOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var options = new SensitiveFlowValidationOptions();
+
+        // Idempotent: reuse the existing options instance so multiple module registrations layer
+        // configuration onto the same object instead of replacing it.
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveFlowValidationOptions));
+        var options = existing?.ImplementationInstance as SensitiveFlowValidationOptions
+            ?? new SensitiveFlowValidationOptions();
         configure?.Invoke(options);
-        services.AddSingleton(options);
-        services.AddSingleton<SensitiveFlowConfigurationValidator>();
+
+        if (existing is null)
+        {
+            services.AddSingleton(options);
+            services.TryAddSingleton<Microsoft.Extensions.Options.IOptions<SensitiveFlowValidationOptions>>(
+                _ => Microsoft.Extensions.Options.Options.Create(options));
+        }
+        services.TryAddSingleton<SensitiveFlowConfigurationValidator>();
         return services;
     }
 

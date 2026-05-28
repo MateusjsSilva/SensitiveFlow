@@ -60,7 +60,9 @@ public static class AuditServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
-        var builder = new SensitiveFlowBuilder(services);
+        services.AddSensitiveFlowCore();
+        var options = SensitiveFlowBuilder.GetOrCreateOptions(services);
+        var builder = new SensitiveFlowBuilder(services, options);
         configure(builder);
         return services;
     }

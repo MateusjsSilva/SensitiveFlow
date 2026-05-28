@@ -17,7 +17,7 @@ public sealed class OutboxEFCoreServiceCollectionExtensionsTests
     public void AddEfCoreAuditOutbox_RegistersDurableOutbox()
     {
         var services = new ServiceCollection();
-        services.AddDbContextFactory<AuditDbContext>(options => options.UseSqlite("Data Source=:memory:"));
+        services.AddEfCoreAuditStore(options => options.UseSqlite("Data Source=:memory:"));
 
         services.AddEfCoreAuditOutbox();
         var provider = services.BuildServiceProvider();
@@ -29,7 +29,7 @@ public sealed class OutboxEFCoreServiceCollectionExtensionsTests
     public void AddEfCoreAuditOutbox_RegistersIAuditOutbox()
     {
         var services = new ServiceCollection();
-        services.AddDbContextFactory<AuditDbContext>(options => options.UseSqlite("Data Source=:memory:"));
+        services.AddEfCoreAuditStore(options => options.UseSqlite("Data Source=:memory:"));
 
         services.AddEfCoreAuditOutbox();
         var provider = services.BuildServiceProvider();
@@ -41,7 +41,7 @@ public sealed class OutboxEFCoreServiceCollectionExtensionsTests
     public void AddEfCoreAuditOutbox_RegistersDispatcherOptions()
     {
         var services = new ServiceCollection();
-        services.AddDbContextFactory<AuditDbContext>(options => options.UseSqlite("Data Source=:memory:"));
+        services.AddEfCoreAuditStore(options => options.UseSqlite("Data Source=:memory:"));
 
         services.AddEfCoreAuditOutbox(options => options.BatchSize = 42);
         var provider = services.BuildServiceProvider();
@@ -54,7 +54,7 @@ public sealed class OutboxEFCoreServiceCollectionExtensionsTests
     public void AddEfCoreAuditOutbox_RegistersHostedService()
     {
         var services = new ServiceCollection();
-        services.AddDbContextFactory<AuditDbContext>(options => options.UseSqlite("Data Source=:memory:"));
+        services.AddEfCoreAuditStore(options => options.UseSqlite("Data Source=:memory:"));
 
         services.AddEfCoreAuditOutbox();
 
@@ -63,6 +63,20 @@ public sealed class OutboxEFCoreServiceCollectionExtensionsTests
             .ToList();
 
         hostedServices.Should().ContainSingle(d => d.ImplementationType == typeof(AuditOutboxDispatcher));
+    }
+
+    [Fact]
+    public void AddEfCoreAuditOutbox_WithoutAuditStore_ThrowsExplicit()
+    {
+        // Outbox without an underlying audit store is a misconfiguration: writes would silently bypass
+        // the outbox. The DI extension now fails fast at registration time instead of becoming a no-op.
+        var services = new ServiceCollection();
+        services.AddDbContextFactory<AuditDbContext>(options => options.UseSqlite("Data Source=:memory:"));
+
+        var act = () => services.AddEfCoreAuditOutbox();
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*IAuditStore*AddEfCoreAuditStore*");
     }
 
     [Fact]

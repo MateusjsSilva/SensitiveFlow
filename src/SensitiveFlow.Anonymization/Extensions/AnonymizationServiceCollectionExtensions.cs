@@ -50,7 +50,9 @@ public static class AnonymizationServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddTokenPseudonymizer(this IServiceCollection services)
     {
-        services.AddScoped<IPseudonymizer, TokenPseudonymizer>();
+        // TryAdd: do not silently overwrite a user-registered IPseudonymizer (e.g. HmacPseudonymizer).
+        // Callers who deliberately want to replace it should remove the prior registration first.
+        services.TryAddScoped<IPseudonymizer, TokenPseudonymizer>();
         return services;
     }
 
@@ -63,6 +65,7 @@ public static class AnonymizationServiceCollectionExtensions
     public static IServiceCollection AddPseudonymizer<TPseudonymizer>(this IServiceCollection services)
         where TPseudonymizer : class, IPseudonymizer
     {
+        // Explicit caller intent ("I want THIS pseudonymizer") → AddScoped, which replaces prior registrations.
         services.AddScoped<IPseudonymizer, TPseudonymizer>();
         return services;
     }
@@ -83,7 +86,9 @@ public static class AnonymizationServiceCollectionExtensions
         string secretKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(secretKey);
-        services.AddSingleton<IPseudonymizer>(new HmacPseudonymizer(secretKey));
+        // Factory form so the instance is constructed inside the container (allows future DI hooks);
+        // explicit replacement because callers naming AddHmacPseudonymizer say "use this one".
+        services.AddSingleton<IPseudonymizer>(_ => new HmacPseudonymizer(secretKey));
         return services;
     }
 

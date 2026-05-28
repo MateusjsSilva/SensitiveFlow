@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.HealthChecks.Alerting;
 using SensitiveFlow.HealthChecks.AuditTracking;
 using SensitiveFlow.HealthChecks.DataQuality;
@@ -20,7 +21,7 @@ public static class HealthChecksServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddSingleton<RetentionPolicyValidator>();
+        services.TryAddSingleton<RetentionPolicyValidator>();
 
         return services;
     }
@@ -33,7 +34,7 @@ public static class HealthChecksServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddSingleton<HealthCheckPerformanceCollector>();
+        services.TryAddSingleton<HealthCheckPerformanceCollector>();
 
         return services;
     }
@@ -46,7 +47,7 @@ public static class HealthChecksServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddSingleton<DataQualityChecker>();
+        services.TryAddSingleton<DataQualityChecker>();
 
         return services;
     }
@@ -60,10 +61,8 @@ public static class HealthChecksServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var policy = new HealthAlertingPolicy();
+        var policy = GetOrCreateSingletonInstance<HealthAlertingPolicy>(services);
         configure?.Invoke(policy);
-
-        services.AddSingleton(policy);
 
         return services;
     }
@@ -77,12 +76,23 @@ public static class HealthChecksServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var tracker = new AuditAgeTracker();
+        var tracker = GetOrCreateSingletonInstance<AuditAgeTracker>(services);
         configure?.Invoke(tracker);
 
-        services.AddSingleton(tracker);
-
         return services;
+    }
+
+    private static T GetOrCreateSingletonInstance<T>(IServiceCollection services) where T : class, new()
+    {
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(T));
+        if (existing?.ImplementationInstance is T existingInstance)
+        {
+            return existingInstance;
+        }
+
+        var options = new T();
+        services.AddSingleton(options);
+        return options;
     }
 
     /// <summary>

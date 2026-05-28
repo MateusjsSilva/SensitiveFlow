@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.AspNetCore.Context;
 using SensitiveFlow.AspNetCore.Diagnostics;
 using SensitiveFlow.Audit.Extensions;
@@ -21,17 +22,34 @@ public static class AspNetCoreServiceCollectionExtensions
         this IServiceCollection services,
         Action<SensitiveFlowAuditMiddlewareOptions>? configureMiddleware = null)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddHttpContextAccessor();
-        services.AddSingleton<SensitiveFlowAspNetCorePipelineDiagnostics>();
+        services.TryAddSingleton<SensitiveFlowAspNetCorePipelineDiagnostics>();
 
-        var middlewareOptions = new SensitiveFlowAuditMiddlewareOptions();
+        // Idempotent options: resolve the existing instance (if any) so multiple registrations
+        // accumulate into one shared options object, then re-run any new configure callback against it.
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveFlowAuditMiddlewareOptions));
+        var middlewareOptions = existing?.ImplementationInstance as SensitiveFlowAuditMiddlewareOptions
+            ?? new SensitiveFlowAuditMiddlewareOptions();
         configureMiddleware?.Invoke(middlewareOptions);
-        services.AddSingleton(middlewareOptions);
 
-        services.AddScoped<IAuditContext>(sp =>
+        if (existing is null)
+        {
+            services.AddSingleton(middlewareOptions);
+            services.TryAddSingleton<Microsoft.Extensions.Options.IOptions<SensitiveFlowAuditMiddlewareOptions>>(
+                _ => Microsoft.Extensions.Options.Options.Create(middlewareOptions));
+        }
+
+        // Replace any prior IAuditContext (e.g. NullAuditContext fallback from AddSensitiveFlowEFCore())
+        // with the HTTP-aware implementation. We keep this as an unconditional Replace because the
+        // semantics are explicit: calling AddSensitiveFlowAspNetCore says "I want the HTTP context".
+        // Idempotency: calling twice yields the same final descriptor — both replace with the same factory.
+        var auditContextDescriptor = ServiceDescriptor.Scoped<IAuditContext>(sp =>
             new HttpAuditContext(
                 sp.GetRequiredService<IHttpContextAccessor>(),
                 sp.GetRequiredService<SensitiveFlowAuditMiddlewareOptions>()));
+        services.Replace(auditContextDescriptor);
 
         return services;
     }

@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using SensitiveFlow.Core.Profiles;
 
 namespace SensitiveFlow.Audit.Extensions;
@@ -17,19 +19,24 @@ namespace SensitiveFlow.Audit.Extensions;
 /// in which package.
 /// </para>
 /// <para>
-/// The builder always registers <see cref="SensitiveFlowOptions"/> as a singleton,
-/// so callers can configure profiles and policies via the <see cref="Options"/>
-/// property even when nothing else is added.
+/// The builder is idempotent: calling
+/// <see cref="AuditServiceCollectionExtensions.AddSensitiveFlow(IServiceCollection, Action{SensitiveFlowBuilder})"/>
+/// multiple times reuses the same <see cref="SensitiveFlowOptions"/> instance and
+/// merges configuration cumulatively. Apps composed of multiple modules can each
+/// register the bits they own without overwriting earlier registrations.
+/// </para>
+/// <para>
+/// Both <see cref="Options"/> and <c>IOptions&lt;SensitiveFlowOptions&gt;</c> resolve
+/// to the same instance, so consumers can pick the style they prefer (and bind from
+/// <see cref="Microsoft.Extensions.Configuration.IConfiguration"/> if desired).
 /// </para>
 /// </remarks>
 public sealed class SensitiveFlowBuilder
 {
-    internal SensitiveFlowBuilder(IServiceCollection services)
+    internal SensitiveFlowBuilder(IServiceCollection services, SensitiveFlowOptions options)
     {
         Services = services ?? throw new ArgumentNullException(nameof(services));
-        Options = new SensitiveFlowOptions();
-        Services.AddSingleton(Options);
-        Services.AddSensitiveFlowCore();
+        Options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     /// <summary>The underlying service collection. Use for advanced scenarios or to call
@@ -45,5 +52,26 @@ public sealed class SensitiveFlowBuilder
     {
         Options.UseProfile(profile);
         return this;
+    }
+
+    /// <summary>
+    /// Resolves (or creates) the shared <see cref="SensitiveFlowOptions"/> instance for
+    /// the supplied <see cref="IServiceCollection"/>. The instance is registered as a
+    /// singleton and is also exposed via <c>IOptions&lt;SensitiveFlowOptions&gt;</c>.
+    /// </summary>
+    internal static SensitiveFlowOptions GetOrCreateOptions(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveFlowOptions));
+        if (existing?.ImplementationInstance is SensitiveFlowOptions existingOptions)
+        {
+            return existingOptions;
+        }
+
+        var options = new SensitiveFlowOptions();
+        services.AddSingleton(options);
+        services.TryAddSingleton<IOptions<SensitiveFlowOptions>>(_ => Microsoft.Extensions.Options.Options.Create(options));
+        return options;
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SensitiveFlow.AspNetCore.EFCore.DtoMapping;
 using SensitiveFlow.AspNetCore.EFCore.PerformanceMetrics;
 using SensitiveFlow.AspNetCore.EFCore.RoleBasedRedaction;
@@ -19,11 +20,10 @@ public static class AspNetCoreEFCoreServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var options = new DtoMappingOptions();
+        var options = GetOrCreateSingletonInstance<DtoMappingOptions>(services);
         configure?.Invoke(options);
 
-        services.AddSingleton(options);
-        services.AddSingleton<DtoMapper>();
+        services.TryAddSingleton<DtoMapper>();
 
         return services;
     }
@@ -37,10 +37,8 @@ public static class AspNetCoreEFCoreServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var options = new RoleBasedRedactionOptions();
+        var options = GetOrCreateSingletonInstance<RoleBasedRedactionOptions>(services);
         configure?.Invoke(options);
-
-        services.AddSingleton(options);
 
         return services;
     }
@@ -53,8 +51,26 @@ public static class AspNetCoreEFCoreServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddSingleton<RedactionMetricsCollector>();
+        services.TryAddSingleton<RedactionMetricsCollector>();
 
         return services;
+    }
+
+    /// <summary>
+    /// Resolves an existing singleton-instance options registration for <typeparamref name="T"/>,
+    /// or creates one and registers it. Makes the parent <c>Add*</c> call idempotent so multi-module
+    /// composition does not produce duplicate option singletons.
+    /// </summary>
+    private static T GetOrCreateSingletonInstance<T>(IServiceCollection services) where T : class, new()
+    {
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(T));
+        if (existing?.ImplementationInstance is T existingInstance)
+        {
+            return existingInstance;
+        }
+
+        var options = new T();
+        services.AddSingleton(options);
+        return options;
     }
 }

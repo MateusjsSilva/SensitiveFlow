@@ -47,11 +47,11 @@ public static class OutboxEFCoreServiceCollectionExtensions
 
     private static void DecorateAuditStoreWhenRegistered(IServiceCollection services)
     {
-        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(IAuditStore));
-        if (existing is null)
-        {
-            return;
-        }
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(IAuditStore))
+            ?? throw new InvalidOperationException(
+                $"No {nameof(IAuditStore)} registration was found. " +
+                "Call AddEfCoreAuditStore() (or another AddAuditStore<T>() variant) before AddEfCoreAuditOutbox(). " +
+                "Without an underlying store the outbox decorator has nothing to wrap, and audit writes would silently bypass the outbox.");
 
         services.Remove(existing);
 

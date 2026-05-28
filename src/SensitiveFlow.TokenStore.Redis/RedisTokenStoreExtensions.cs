@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using StackExchange.Redis;
 using SensitiveFlow.Core.Interfaces;
 
@@ -53,7 +54,10 @@ public static class RedisTokenStoreExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrEmpty(connectionString);
 
-        services.AddSingleton<IConnectionMultiplexer>(sp =>
+        // TryAdd: most production apps already own an IConnectionMultiplexer (for IDistributedCache,
+        // SignalR, etc.). Reusing it avoids a second connection — and reusing connections is the
+        // recommended StackExchange.Redis pattern.
+        services.TryAddSingleton<IConnectionMultiplexer>(sp =>
             ConnectionMultiplexer.Connect(connectionString));
 
         services.AddSingleton<ITokenStore>(sp =>
