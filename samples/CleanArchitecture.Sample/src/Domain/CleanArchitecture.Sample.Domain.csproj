@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CleanArchitecture.Sample.Domain</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    Domain layer references SensitiveFlow.Core only for the attribute declarations
+    ([PersonalData], [SensitiveData], etc.). Core has no DI / EF / HTTP dependencies,
+    so the domain stays a pure POCO assembly.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\SensitiveFlow.Core\SensitiveFlow.Core.csproj" />
+  </ItemGroup>
+
+</Project>

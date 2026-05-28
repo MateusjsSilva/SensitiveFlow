@@ -82,7 +82,7 @@ public static class JsonRedactionExtensions
         return services;
     }
 
-    /// <summary>Builder shortcut for <see cref="AddSensitiveFlowJsonRedaction"/>.</summary>
+    /// <summary>Builder shortcut for <see cref="AddSensitiveFlowJsonRedaction(IServiceCollection, Action{JsonRedactionOptions})"/>.</summary>
     public static SensitiveFlowBuilder UseJsonRedaction(
         this SensitiveFlowBuilder builder,
         Action<JsonRedactionOptions>? configure = null)

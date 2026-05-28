@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SensitiveFlow.AspNetCore.Diagnostics;
 using SensitiveFlow.Audit.Decorators;
 using SensitiveFlow.Audit.EFCore;
 using SensitiveFlow.Audit.EFCore.Extensions;
@@ -105,6 +106,10 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
+        // Snapshot what the host already registered so we can report conflicts our TryAdd-based
+        // extensions will silently skip. Only types known to clash with the library are inspected.
+        var conflicts = DetectPreExistingConflicts(services);
+
         var options = new SensitiveFlowWebOptions();
 
         if (configuration is not null)
@@ -118,6 +123,24 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         }
 
         configure(options);
+
+        if (conflicts.Count > 0)
+        {
+            // The conflict report singleton is registered by AddSensitiveFlowAspNetCore (via UseAspNetCore()),
+            // which AddSensitiveFlowWeb always ends up calling when AspNetCoreContextEnabled = true. We register
+            // the report eagerly here so warnings are emitted even when AspNetCoreContext is disabled.
+            var reportDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(SensitiveFlowConflictReport));
+            var report = reportDescriptor?.ImplementationInstance as SensitiveFlowConflictReport
+                ?? new SensitiveFlowConflictReport();
+            foreach (var (code, message) in conflicts)
+            {
+                report.Add(code, message);
+            }
+            if (reportDescriptor is null)
+            {
+                services.AddSingleton(report);
+            }
+        }
 
         return services.AddSensitiveFlow(sf =>
         {
@@ -270,6 +293,57 @@ public static class SensitiveFlowWebServiceCollectionExtensions
         return app;
     }
 
+    /// <summary>
+    /// Inspects the service collection for registrations of types the library normally
+    /// owns. Returned conflicts are surfaced as warning logs at app start so users notice
+    /// that <c>TryAdd*</c> kept their registration in place (intended behavior, but
+    /// silent without this warning).
+    /// </summary>
+    private static List<(string Code, string Message)> DetectPreExistingConflicts(IServiceCollection services)
+    {
+        var conflicts = new List<(string Code, string Message)>();
+
+        var pseudonymizerType = Type.GetType("SensitiveFlow.Core.Interfaces.IPseudonymizer, SensitiveFlow.Core");
+        if (pseudonymizerType is not null
+            && services.Any(d => d.ServiceType == pseudonymizerType))
+        {
+            conflicts.Add((
+                "SF-DI-001",
+                "A pre-existing IPseudonymizer registration was found. SensitiveFlow will respect it (TryAdd) instead of registering its default. " +
+                "If this is unintentional, remove the prior registration before calling AddSensitiveFlowWeb()."));
+        }
+
+        var multiplexerType = Type.GetType("StackExchange.Redis.IConnectionMultiplexer, StackExchange.Redis");
+        if (multiplexerType is not null
+            && services.Any(d => d.ServiceType == multiplexerType))
+        {
+            conflicts.Add((
+                "SF-DI-002",
+                "A pre-existing IConnectionMultiplexer registration was found. SensitiveFlow will reuse it (TryAdd) instead of opening a second Redis connection. " +
+                "This is the recommended pattern — no action needed unless the prior connection was intended for a different cluster."));
+        }
+
+        var auditContextType = Type.GetType("SensitiveFlow.Core.Interfaces.IAuditContext, SensitiveFlow.Core");
+        if (auditContextType is not null)
+        {
+            var nullContextType = Type.GetType("SensitiveFlow.EFCore.Context.NullAuditContext, SensitiveFlow.EFCore");
+            // Existing audit context is fine if it is the library's NullAuditContext fallback —
+            // AddSensitiveFlowAspNetCore unconditionally replaces it later. Only warn on third-party impls.
+            var existingAuditContext = services.FirstOrDefault(d => d.ServiceType == auditContextType);
+            if (existingAuditContext is not null
+                && existingAuditContext.ImplementationType != nullContextType
+                && existingAuditContext.ImplementationInstance?.GetType() != nullContextType)
+            {
+                conflicts.Add((
+                    "SF-DI-003",
+                    "A pre-existing IAuditContext registration was found. AddSensitiveFlowAspNetCore() will REPLACE it with HttpAuditContext. " +
+                    "If you wanted to keep your custom context, do not enable AspNetCoreContext on AddSensitiveFlowWeb()."));
+            }
+        }
+
+        return conflicts;
+    }
+
     private static void ConfigureAspNetCoreJsonRedaction(
         IServiceCollection services,
         JsonRedactionOptions redactionOptions)
@@ -320,6 +394,36 @@ public static class SensitiveFlowWebServiceCollectionExtensions
                     sp.GetRequiredService<SensitiveLoggingOptions>()),
                 descriptor.Lifetime));
         }
+    }
+
+    /// <summary>
+    /// Wraps every <see cref="ILoggerProvider"/> currently registered in the service collection with
+    /// <see cref="RedactingLoggerProvider"/>. Call this AFTER any custom logging providers (Serilog,
+    /// Application Insights, OpenTelemetry, etc.) are registered, so they all receive redaction.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The <see cref="AddSensitiveFlowWeb(IServiceCollection, Action{SensitiveFlowWebOptions})"/> composition wraps providers known at the time of its call.
+    /// When the host adds providers after that point (for example <c>builder.Logging.AddSerilog()</c>
+    /// called later in <c>Program.cs</c>), those providers are not redacted automatically. Use this
+    /// method as a final step after all <c>AddLogging*</c> calls to ensure every provider is wrapped.
+    /// </para>
+    /// <para>
+    /// Idempotent: providers already wrapped with <see cref="RedactingLoggerProvider"/> are skipped.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddSensitiveFlowWeb(opt => opt.EnableLoggingRedaction(...));
+    /// builder.Logging.AddSerilog(...);
+    /// builder.Services.WrapAllLoggerProvidersWithRedaction();
+    /// </code>
+    /// </example>
+    public static IServiceCollection WrapAllLoggerProvidersWithRedaction(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        WrapRegisteredLoggerProviders(services);
+        return services;
     }
 
     private static ILoggerProvider CreateLoggerProvider(IServiceProvider sp, ServiceDescriptor descriptor)

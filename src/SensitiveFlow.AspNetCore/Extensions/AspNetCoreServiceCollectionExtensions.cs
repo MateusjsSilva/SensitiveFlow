@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -26,6 +27,9 @@ public static class AspNetCoreServiceCollectionExtensions
 
         services.AddHttpContextAccessor();
         services.TryAddSingleton<SensitiveFlowAspNetCorePipelineDiagnostics>();
+        services.TryAddSingleton<SensitiveFlowConflictReport>();
+        // Register the startup filter only once. Multiple registrations would replay warnings N times.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStartupFilter, SensitiveFlowConflictWarningStartupFilter>());
 
         // Idempotent options: resolve the existing instance (if any) so multiple registrations
         // accumulate into one shared options object, then re-run any new configure callback against it.

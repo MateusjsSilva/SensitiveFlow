@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CleanArchitecture.Sample.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    Infrastructure is the only layer that references SensitiveFlow infrastructure
+    packages. Domain/Application stay pure — see each layer's csproj.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Domain\CleanArchitecture.Sample.Domain.csproj" />
+    <ProjectReference Include="..\Application\CleanArchitecture.Sample.Application.csproj" />
+    <ProjectReference Include="..\..\..\..\src\SensitiveFlow.AspNetCore.EFCore\SensitiveFlow.AspNetCore.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\..\src\SensitiveFlow.Anonymization\SensitiveFlow.Anonymization.csproj" />
+  </ItemGroup>
+
+</Project>

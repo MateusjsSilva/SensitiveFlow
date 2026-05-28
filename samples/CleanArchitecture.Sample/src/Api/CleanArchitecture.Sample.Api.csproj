@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CleanArchitecture.Sample.Api</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    Api references Application (use cases) and Infrastructure (DI composition root).
+    Notice there is NO direct reference to SensitiveFlow.* packages here — the
+    library is fully encapsulated inside Infrastructure.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Application\CleanArchitecture.Sample.Application.csproj" />
+    <ProjectReference Include="..\Infrastructure\CleanArchitecture.Sample.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
