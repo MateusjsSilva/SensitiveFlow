@@ -1,130 +1,93 @@
 # SensitiveFlow.Tool
 
-Command-line tool for analyzing projects and validating sensitive data protection setup.
+CLI para inspecionar assemblies e projetos que usam anotações do SensitiveFlow.
 
-## Commands
+## Comandos
 
-### Analyze Project
+### `analyze`
+
+Analisa um assembly, projeto, solução ou diretório, gera os artefatos padrão e imprime um resumo no console.
+
 ```bash
 sensitiveflow analyze --project ./MyProject.csproj
 ```
 
-**Checks**:
-- All entities with `[PersonalData]` have `DataSubjectId`
-- All sensitive properties have redaction rules
-- Analyzer rules enabled in `.editorconfig`
-- Packages properly installed
+Saídas padrão:
 
-### Validate Configuration
+- `sensitiveflow-report.json`
+- `sensitiveflow-report.md`
+
+Também aceita:
+
 ```bash
-sensitiveflow validate
+sensitiveflow analyze --project ./src/MyApp.csproj --output-directory ./artifacts
 ```
 
-**Validates**:
-- DI registration is complete
-- Interceptors registered
-- Audit store configured
-- Retention policies present
+### `scan`
 
-### List Sensitive Types
+Alias compatível com a versão anterior da CLI. Faz o scan e grava os relatórios padrão, sem imprimir o resumo agregado.
+
+```bash
+sensitiveflow scan ./MyProject.csproj ./artifacts
+```
+
+### `list-types`
+
+Lista os tipos e membros anotados encontrados no scan.
+
 ```bash
 sensitiveflow list-types --project ./MyProject.csproj
 ```
 
-**Output**:
-```
+Saída típica:
+
+```text
 Customer
-  - DataSubjectId (key)
-  - Email [PersonalData] → Mask (ApiResponse)
-  - Phone [PersonalData] → Omit (ApiResponse)
-  - InternalNotes [SensitiveData] → Redact (Logs)
-
-Order
-  - DataSubjectId (key)
-  - ShippingAddress [PersonalData] → Mask (ApiResponse)
+  - Email [PersonalDataAttribute] category=Contact sensitivity=Medium
+  - TaxId [SensitiveDataAttribute] category=GovernmentId sensitivity=High
 ```
 
-### Generate Report
-```bash
-sensitiveflow report --output compliance.html
-```
+### `report`
 
-**Generates**:
-- Coverage report (what's protected)
-- Risk assessment (unprotected fields)
-- Configuration summary
-- Audit trail status
-
-## Installation
+Gera um relatório único no formato solicitado.
 
 ```bash
-dotnet tool install --global SensitiveFlow.Tool
-
-# Or local tool
-dotnet tool install SensitiveFlow.Tool
+sensitiveflow report --project ./MyProject.csproj --output ./compliance.html
 ```
 
-## Usage Examples
+Formatos suportados:
 
-### Check Project Health
+- `.json`
+- `.md`
+- `.html`
+
+### `list-codes`
+
+Lista os códigos documentados de configuração, DI, CLI e analyzer.
+
 ```bash
-sensitiveflow analyze --project src/MyApp.csproj --verbose
+sensitiveflow list-codes
 ```
 
-### Generate Compliance Report
-```bash
-sensitiveflow report \
-  --project src/MyApp.csproj \
-  --output compliance-$(date +%Y-%m-%d).html \
-  --include-recommendations
-```
+## O que a CLI verifica hoje
 
-### List All Sensitive Data
-```bash
-sensitiveflow list-types --all
-```
+- descoberta de membros anotados com `PersonalDataAttribute`, `SensitiveDataAttribute` e retenção relacionada
+- geração de inventário em JSON, Markdown e HTML
+- alerta `SF-CLI-001` quando encontra `AddInMemoryAuditOutbox()` fora de `#if DEBUG`
 
-## Advanced Features
+## Limites atuais
 
-### Interactive Wizard
-- **`SetupWizardOptions`** & **`SetupWizardResult`** — Guided project setup
-  - Database system selection (SqlServer, PostgreSQL, SQLite, MySQL)
-  - Sample entity generation
-  - Configuration scaffolding
-  - Automatic package installation verification
-  - File creation tracking and reporting
+- `validate` não existe como subcomando da CLI
+  - a validação de configuração continua acontecendo na biblioteca, via `ValidateSensitiveFlow()`
+- a CLI faz descoberta estrutural e geração de relatório
+  - ela não sobe a aplicação nem valida o container de DI em runtime
 
-### CI/CD Integration
-- **`CiCdExitCodePolicy`** & **`CiCdGateCheckResult`** — Pipeline gate integration
-  - Configurable exit codes for different failure types
-  - Severity-based filtering (Info, Warning, Error)
-  - Failure report generation (JSON, XML, HTML, Markdown)
-  - Issue categorization with recommendations
-  - Gate check issue tracking
+## Recursos avançados do pacote
 
-### Configuration Scaffolding
-- **`ConfigurationScaffolder`** — Generate boilerplate code
-  - Template types (Minimal, Standard, Full, Custom)
-  - Service registration templates
-  - Sample entity generation
-  - DbContext configuration snippets
-  - EditorConfig rule generation
-  - JSON redaction configuration examples
+Além da CLI, este pacote contém helpers reutilizáveis usados pelos testes e pela evolução futura da ferramenta:
 
-### Diff Reports
-- **`DiffReport`**, **`FieldChange`**, **`RedactionRuleChange`** — Compare snapshots
-  - Entity addition/removal tracking
-  - Field change detection
-  - Redaction rule comparison
-  - Configuration change detection
-  - Risk level assessment (Low, Medium, High, Critical)
-  - Breaking change identification
-
-### Performance Analysis
-- **`RedactionBenchmark`** & **`BenchmarkOptions`** — Measure redaction overhead
-  - Multi-mode benchmarking (Mask, Redact, Omit, Pseudonymize)
-  - Throughput calculation (records/sec)
-  - Per-record timing in microseconds
-  - Overhead percentage analysis
-  - Performance impact classification
-  - Memory usage measurement option
+- `SetupWizardOptions` e `SetupWizardResult`
+- `CiCdExitCodePolicy` e `CiCdGateCheckResult`
+- `ConfigurationScaffolder`
+- `DiffReport`
+- `RedactionBenchmark`
