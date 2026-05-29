@@ -15,9 +15,15 @@ public sealed class CachingTokenStore : ITokenStore
 {
     private readonly ITokenStore _inner;
     private readonly CachingTokenStoreOptions _options;
+    // Lookup dictionaries are concurrent for lock-free reads on the hot path.
     private readonly ConcurrentDictionary<string, string> _valueToToken = new();
     private readonly ConcurrentDictionary<string, string> _tokenToValue = new();
-    private readonly ConcurrentQueue<string> _entryOrder = new();
+    // Insertion-order tracking + eviction live under a lock. A LinkedList gives O(1) eviction at
+    // the head; the dictionary _entryNodes ensures a value is recorded at most once (preventing
+    // the unbounded growth the previous ConcurrentQueue-based implementation suffered).
+    private readonly object _orderLock = new();
+    private readonly LinkedList<string> _order = new();
+    private readonly Dictionary<string, LinkedListNode<string>> _entryNodes = new(StringComparer.Ordinal);
 
     /// <summary>Initializes a new instance of <see cref="CachingTokenStore"/>.</summary>
     public CachingTokenStore(ITokenStore inner, CachingTokenStoreOptions? options = null)
@@ -67,13 +73,41 @@ public sealed class CachingTokenStore : ITokenStore
     {
         _valueToToken[value] = token;
         _tokenToValue[token] = value;
-        _entryOrder.Enqueue(value);
 
-        while (_valueToToken.Count > _options.MaxEntries && _entryOrder.TryDequeue(out var oldValue))
+        // Lock around both the order-tracking dictionary and the eviction loop so multiple
+        // concurrent writers can't (a) record the same value twice, or (b) evict an entry
+        // that was just inserted by a sibling thread.
+        lock (_orderLock)
         {
-            if (_valueToToken.TryRemove(oldValue, out var oldToken))
+            // Move-to-back if already present, otherwise add. Either way, this value becomes
+            // the most-recently-used; the LRU eviction at the front always evicts something else.
+            if (_entryNodes.TryGetValue(value, out var existingNode))
             {
-                _tokenToValue.TryRemove(oldToken, out _);
+                _order.Remove(existingNode);
+                _order.AddLast(existingNode);
+            }
+            else
+            {
+                var node = _order.AddLast(value);
+                _entryNodes[value] = node;
+            }
+
+            while (_entryNodes.Count > _options.MaxEntries)
+            {
+                var firstNode = _order.First;
+                if (firstNode is null)
+                {
+                    break;
+                }
+
+                var oldValue = firstNode.Value;
+                _order.RemoveFirst();
+                _entryNodes.Remove(oldValue);
+
+                if (_valueToToken.TryRemove(oldValue, out var oldToken))
+                {
+                    _tokenToValue.TryRemove(oldToken, out _);
+                }
             }
         }
     }

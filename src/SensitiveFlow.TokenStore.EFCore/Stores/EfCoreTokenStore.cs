@@ -42,8 +42,13 @@ public sealed class EfCoreTokenStore<TContext> : ITokenStore where TContext : Db
         _setSelector = setSelector ?? (static ctx => ctx.Set<TokenMappingEntity>());
     }
 
+    private const int MaxConflictRetries = 3;
+
     /// <inheritdoc />
-    public async Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)
+    public Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)
+        => GetOrCreateTokenAsync(value, attemptsLeft: MaxConflictRetries, cancellationToken);
+
+    private async Task<string> GetOrCreateTokenAsync(string value, int attemptsLeft, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
 
@@ -99,8 +104,15 @@ public sealed class EfCoreTokenStore<TContext> : ITokenStore where TContext : Db
             }
 
             // Winner was deleted before we could observe it (e.g. concurrent erasure).
-            // Fall through to a fresh attempt rather than crashing the caller.
-            return await GetOrCreateTokenAsync(value, cancellationToken).ConfigureAwait(false);
+            // Bounded retry — the original infinite recursion could thrash forever if an
+            // erasure loop kept racing against new token creation.
+            if (attemptsLeft <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Token store could not stabilise after {MaxConflictRetries} conflict-and-recover attempts. " +
+                    "This usually indicates a concurrent erasure loop racing against new token creation.");
+            }
+            return await GetOrCreateTokenAsync(value, attemptsLeft - 1, cancellationToken).ConfigureAwait(false);
         }
     }
 

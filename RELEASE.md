@@ -16,8 +16,7 @@ MAJOR.MINOR.PATCH-preview.N
 | `1.0.0-preview.2` | Bug fixes, metadata, or doc updates — no API changes                |
 | `1.0.0-preview.3` | Hardening: DB compatibility, fail-fast validation, DX               |
 | `1.0.0-preview.4` | Audit hash chain, DI deadlock fix, audit-details markers, DX        |
-| `1.0.0-preview.5` | DX stabilization: startup validation, error didactics, polish       |
-| `1.0.0-preview.6` | Production-integration DX: idempotent `AddSensitiveFlow`, `TryAdd` for host-owned services, `AddEfCoreAuditOutbox` fail-fast, `IConfiguration` overloads, `SF-DI-00x` conflict warnings via `IStartupFilter`, `AddSensitiveFlowQuickstart` one-liner, `IValidateOptions<T>` fail-fast, source-gen discovery index, analyzers `SF1010`/`SF1011`/`SF1012` for DI call order, redaction `IEndpointFilter`, CLI `list-codes`, appsettings JSON schema, Vertical Slice + Clean Architecture samples |
+| `1.0.0-preview.5` | DX stabilization and hardening: startup validation, error didactics, production-integration polish, package-by-package reliability/privacy fixes, atomic outbox via `ITransactionalAuditOutbox` + `TransactionScope`, CA2007 warning rollout for library code, FsCheck property tests for `CachingTokenStore`, `TestKit.IAuditStore` collision fixed (renamed to `ITestRecordSink`), `InstrumentedAuditStore` no longer tags traces with `ex.Message` |
 | `1.0.0`           | First stable release                                                |
 
 **While in preview:**

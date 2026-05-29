@@ -41,7 +41,10 @@ public sealed class InstrumentedAuditStore : IBatchAuditStore
         }
         catch (Exception ex)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            // Tag the trace with the exception type only — ex.Message can carry user-provided
+            // text from the inner store (connection string fragments, identifiers etc.) and
+            // showing up in OpenTelemetry backends is the same leak class we close elsewhere.
+            activity?.SetStatus(ActivityStatusCode.Error, ex.GetType().FullName);
             throw;
         }
         finally
@@ -82,7 +85,10 @@ public sealed class InstrumentedAuditStore : IBatchAuditStore
         }
         catch (Exception ex)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            // Tag the trace with the exception type only — ex.Message can carry user-provided
+            // text from the inner store (connection string fragments, identifiers etc.) and
+            // showing up in OpenTelemetry backends is the same leak class we close elsewhere.
+            activity?.SetStatus(ActivityStatusCode.Error, ex.GetType().FullName);
             throw;
         }
         finally

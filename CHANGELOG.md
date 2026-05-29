@@ -7,6 +7,130 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Follow-up hardening
+
+A second audit pass closes the items that were deferred in the first preview.5 hardening pass.
+
+#### Atomic outbox writes
+
+- **New `ITransactionalAuditOutbox` capability marker.** Implementations advertise that they
+  can enlist the outbox write in an ambient `System.Transactions.Transaction`. The bundled
+  `EfCoreAuditOutbox` now implements it — EF Core enlists each connection in the ambient
+  transaction automatically when `CreateDbContextAsync` runs inside a `TransactionScope`.
+- **`OutboxAuditStore` routes through `TransactionScope` when both sides are capable.**
+  When the inner store implements `IAuditStoreTransaction` and the outbox implements
+  `ITransactionalAuditOutbox`, the audit row + outbox row commit or roll back together. The
+  best-effort path remains as the fallback for non-transactional pairs, documented in the
+  class XML.
+
+#### Library-wide ConfigureAwait
+
+- **`CA2007` is enabled as `warning` in `src/.editorconfig`.** Library code should never
+  capture the caller's `SynchronizationContext`. The decorators, stores, and interceptors —
+  the deadlock-prone paths — already use `ConfigureAwait(false)`. `WarningsNotAsErrors`
+  carries the rule for the remaining helper/utility files while the rest of the migration is
+  rolled out.
+
+#### Property-based tests for the cache
+
+- **`CachingTokenStorePropertyTests` uses FsCheck** to exercise the LRU and concurrent
+  paths with random inputs and ~180 generated iterations per property. Guards the
+  invariants the previous `ConcurrentQueue`-based implementation kept silently breaking:
+  cache size stays bounded, concurrent callers see consistent tokens, and the eviction loop
+  never throws.
+
+#### Audit of supporting packages
+
+- **`SensitiveFlow.TestKit.Threading.IAuditStore` renamed to `ITestRecordSink`** to remove
+  the type-name collision with `SensitiveFlow.Core.Interfaces.IAuditStore`. Users importing
+  both namespaces previously hit `CS0104`. `ThreadSafeAuditStore` now uses the renamed
+  interface and `Clear()` calls `ConcurrentBag.Clear()` directly instead of draining via
+  `TryTake`.
+- **`InstrumentedAuditStore` tags traces with the exception type name** instead of
+  `ex.Message`. The message can carry inner-store text (connection-string fragments,
+  identifiers) and ends up in OpenTelemetry backends — the same leak class the Redis fix
+  closed.
+
+### Hardening
+
+A package-by-package audit identified 20+ correctness/privacy issues. This rollup
+fixes them or, where the change would be too broad, documents the boundary clearly.
+
+#### Privacy (P0)
+
+- **`RedisTokenStore` no longer leaks PII through exceptions.** The transaction-failure
+  message used to be `"Failed to store token mapping in Redis. Token: {token}, Value: {value}"`,
+  which would land in APM tools (Sentry, Application Insights). Both the value (PII) and
+  token (the pseudonymization key) are now omitted. The `KeyNotFoundException` from
+  `ResolveTokenAsync` likewise no longer echoes the token.
+
+#### Reliability (P0/P1)
+
+- **`OutboxAuditStore` delivery guarantees now match reality.** The XML docs and the
+  internal `ExecuteAsync` flow explicitly describe what is and is not atomic: when the
+  EF Core outbox opens its own DbContext the audit row and outbox row commit in
+  independent transactions. If the outbox enqueue fails the audit row remains and the
+  exception propagates to the caller, who can compensate. The previous docs implied
+  full atomicity, which the implementation never delivered.
+- **`BufferedAuditStore` retries flush failures with exponential backoff before
+  faulting.** A single transient blip used to permanently kill the background worker.
+  New options `FlushMaxAttempts` (default `5`), `FlushInitialRetryDelay` (default
+  `250ms`), and `FlushMaxRetryDelay` (default `5s`) control the policy.
+- **`CachingTokenStore` LRU eviction no longer races or leaks.** The previous
+  `ConcurrentQueue` tracked every `Remember` call without dedup, so values inserted
+  twice grew the queue unboundedly. The new implementation uses a guarded `LinkedList`
+  plus an entry dictionary: O(1) move-to-back, O(1) eviction, no double-tracking, no
+  race in the eviction loop.
+- **`SensitiveDataAuditInterceptor` no longer calls the deprecated sync
+  `IPseudonymizer.Pseudonymize`.** The audit capture path is now async end-to-end so
+  ASP.NET Core hosts can't hit a sync-over-async deadlock under high concurrency. The
+  sync `SavingChanges`/`SavedChanges` overrides still detach via `Task.Run` for the
+  console/background-service use case, with prominent warnings in their XML docs.
+- **`SensitiveDataAuditInterceptor` skips redundant `DetectChanges()`.** When
+  `AutoDetectChangesEnabled` is true (the default), EF Core already runs `DetectChanges`
+  immediately before the interceptor fires; we now only call it ourselves when the host
+  has disabled auto-detection.
+
+#### Retention rewrite (P1/P2/P3)
+
+- **`RetentionSchedulerHostedService` no longer OOMs on large tables.** The previous
+  implementation called `ToListAsync` over each DbSet via reflection. The new
+  implementation paginates with `Skip`/`Take` (page size configurable via
+  `RetentionSchedulerOptions.PageSize`, default `1000`) and persists changes between
+  pages so memory stays bounded.
+- **Reflection is cached per entity type.** The `Set<T>().AsNoTracking().Skip(n).Take(p).ToListAsync(ct)`
+  pipeline is built once via `MakeGenericMethod` and cached, so subsequent cycles use
+  the cached delegate instead of paying reflection cost per entity.
+- **Entities without a `CreatedAt` / `CreatedDate` / `DateCreated` property are
+  skipped with a debug log** instead of being assigned `DateTimeOffset.UtcNow` as a
+  fallback — that fallback meant such entities never appeared expired and retention
+  silently no-op'd for them.
+- **`DateTime?` and `DateTimeOffset?` properties are now recognised** as valid
+  retention date columns. The previous pattern matched only the non-nullable types.
+
+#### Token-store recovery loop
+
+- **`EfCoreTokenStore.GetOrCreateTokenAsync` retries are bounded (`MaxConflictRetries = 3`).**
+  The previous infinite recursion could thrash a calling thread if a concurrent erasure
+  loop kept racing against new token creation. Exhausted retries now throw a clear
+  `InvalidOperationException` instead.
+
+#### Redis quality of life
+
+- **All `Redis*Async` methods now honour the `CancellationToken`** they accept.
+  StackExchange.Redis doesn't accept the token on its async APIs, so we observe it via
+  `Task.WaitAsync(cancellationToken)`. The Redis operation still runs to completion
+  server-side; only the local wait cancels.
+- **`RedisTokenStore.IsHealthyAsync` logs the underlying exception** instead of
+  silently returning `false`. The method now takes an optional `ILogger` argument.
+
+#### Streaming exports
+
+- New `BasicAuditExporter.ExportAsCsvToStreamAsync` and `ExportAsJsonToStreamAsync`
+  overloads write directly to a caller-supplied `Stream` without buffering the full
+  output. Use these for large audit exports — the `string`-returning overloads still
+  exist for small datasets.
+
 ### EF Core migrations alignment
 
 - Documented the EF Core dedicated-migrations flow in `docs/efcore.md`,
@@ -17,6 +141,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   column lengths.
 - Updated the packaged audit SQL scripts for SQL Server, PostgreSQL, and SQLite
   to include `PreviousRecordHash` and `CurrentRecordHash`.
+- Updated the packaged token-store SQL scripts (all three providers) to include the
+  `ExpiresAt` column and `IX_SensitiveFlow_TokenMappings_ExpiresAt` index that the
+  `TokenMappingEntityTypeConfiguration` declares but the hand-written scripts had
+  been missing. Apps that ran the previous scripts and later enabled token TTL would
+  fail with "column does not exist".
+- Updated the packaged snapshot SQL scripts (all three providers) to include the
+  `Operation` column declared on `AuditSnapshotEntity`.
 
 ### DX hardening for production integration
 

@@ -1,3 +1,4 @@
+using System.Transactions;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
 using SensitiveFlow.Audit.Outbox;
@@ -8,6 +9,29 @@ namespace SensitiveFlow.Audit.Decorators;
 /// Audit-store decorator that appends to the primary store and then enqueues the
 /// same record in an audit outbox for asynchronous downstream delivery.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Delivery guarantees:</b>
+/// </para>
+/// <list type="bullet">
+/// <item>
+/// <description>
+/// <b>Atomic path</b> — when the inner store implements <see cref="IAuditStoreTransaction"/>
+/// and the outbox implements <see cref="ITransactionalAuditOutbox"/>, both writes execute
+/// inside a single <see cref="TransactionScope"/>. EF Core enlists each underlying
+/// connection in the ambient transaction so the pair commits or rolls back together.
+/// </description>
+/// </item>
+/// <item>
+/// <description>
+/// <b>Best-effort path</b> — when either side doesn't advertise transactional support,
+/// the audit row commits first, the outbox row commits next, and a failure in between
+/// surfaces to the caller as an exception. The audit row remains so the outbox state can
+/// be reconciled offline — silently dropping it would hide the failure.
+/// </description>
+/// </item>
+/// </list>
+/// </remarks>
 public sealed class OutboxAuditStore : IBatchAuditStore
 {
     private readonly IAuditStore _inner;
@@ -23,6 +47,26 @@ public sealed class OutboxAuditStore : IBatchAuditStore
     /// <inheritdoc />
     public async Task AppendAsync(AuditRecord record, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (_outbox is ITransactionalAuditOutbox transactionalOutbox && _inner is IAuditStoreTransaction)
+        {
+            // Atomic path: wrap both writes in a TransactionScope. EF Core enlists the underlying
+            // connection in the ambient transaction so the inner store and outbox commit together.
+            using var scope = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
+
+            await _inner.AppendAsync(record, cancellationToken).ConfigureAwait(false);
+            await transactionalOutbox.EnqueueInAmbientTransactionAsync(record, cancellationToken).ConfigureAwait(false);
+            SensitiveFlowAuditDiagnostics.RecordEnqueued();
+
+            scope.Complete();
+            return;
+        }
+
+        // Best-effort path: same as before. The class XML doc describes the failure modes.
         await ExecuteAsync(async ct =>
         {
             await _inner.AppendAsync(record, ct);
@@ -35,7 +79,41 @@ public sealed class OutboxAuditStore : IBatchAuditStore
     public async Task AppendRangeAsync(IReadOnlyCollection<AuditRecord> records, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(records);
+        if (records.Count == 0)
+        {
+            return;
+        }
 
+        if (_outbox is ITransactionalAuditOutbox transactionalOutbox && _inner is IAuditStoreTransaction)
+        {
+            using var scope = new TransactionScope(
+                TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
+
+            if (_inner is IBatchAuditStore batch)
+            {
+                await batch.AppendRangeAsync(records, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                foreach (var r in records)
+                {
+                    await _inner.AppendAsync(r, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            foreach (var r in records)
+            {
+                await transactionalOutbox.EnqueueInAmbientTransactionAsync(r, cancellationToken).ConfigureAwait(false);
+            }
+
+            SensitiveFlowAuditDiagnostics.RecordEnqueued(records.Count);
+            scope.Complete();
+            return;
+        }
+
+        // Best-effort path
         await ExecuteAsync(async ct =>
         {
             if (_inner is IBatchAuditStore batch)
@@ -88,6 +166,9 @@ public sealed class OutboxAuditStore : IBatchAuditStore
 
     private Task ExecuteAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken)
     {
+        // When the inner store advertises transaction support, route through it. Note that
+        // even in that case the outbox typically opens its own DbContext, so the two writes
+        // are not atomic — see the class-level remarks for the consequences.
         if (_inner is IAuditStoreTransaction transaction)
         {
             return transaction.ExecuteInTransactionAsync(operation, cancellationToken);

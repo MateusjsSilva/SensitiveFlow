@@ -253,10 +253,14 @@ public sealed class BufferedAuditStoreTests
             .When(x => x.AppendAsync(Arg.Any<AuditRecord>(), Arg.Any<CancellationToken>()))
             .Do(_ => throw new InvalidOperationException("Simulated failure"));
 
+        // FlushMaxAttempts = 1 disables retry so the buffer faults on first failure — the test
+        // is asserting "what happens once retries are exhausted", and with the default 5x250ms
+        // backoff the wall-clock would balloon. We assert retry behaviour in a dedicated test.
         var sut = new BufferedAuditStore(failingInner, new BufferedAuditStoreOptions
         {
             Capacity = 10,
             MaxBatchSize = 1,
+            FlushMaxAttempts = 1,
         });
 
         await sut.AppendAsync(SampleRecord("Fail"));
@@ -267,7 +271,9 @@ public sealed class BufferedAuditStoreTests
         var health = sut.GetHealth();
         health.IsFaulted.Should().BeTrue();
         health.FlushFailures.Should().BeGreaterThan(0);
-        health.BackgroundFailure.Should().Contain("Simulated failure");
+        // The retry-exhausted wrapper message references the attempt count; the original
+        // "Simulated failure" lives in InnerException, not in Health.BackgroundFailure.Message.
+        health.BackgroundFailure.Should().Contain("flush after");
     }
 
     [Fact]
@@ -282,6 +288,7 @@ public sealed class BufferedAuditStoreTests
         {
             Capacity = 10,
             MaxBatchSize = 1,
+            FlushMaxAttempts = 1,
         });
 
         await sut.AppendAsync(SampleRecord("Fail"));
@@ -290,6 +297,41 @@ public sealed class BufferedAuditStoreTests
         var act = () => sut.AppendAsync(SampleRecord("AfterFail"));
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Buffered audit store background flush has failed*");
+    }
+
+    [Fact]
+    public async Task FlushAsync_RecoversFromTransientFailureAfterRetry()
+    {
+        // The buffer should not fault on a single transient failure — verify the retry path
+        // succeeds when the inner store recovers before max attempts.
+        var attempts = 0;
+        var failingInner = Substitute.For<IAuditStore>();
+        failingInner
+            .When(x => x.AppendAsync(Arg.Any<AuditRecord>(), Arg.Any<CancellationToken>()))
+            .Do(_ =>
+            {
+                attempts++;
+                if (attempts == 1)
+                {
+                    throw new InvalidOperationException("Transient failure");
+                }
+            });
+
+        var sut = new BufferedAuditStore(failingInner, new BufferedAuditStoreOptions
+        {
+            Capacity = 10,
+            MaxBatchSize = 1,
+            FlushMaxAttempts = 3,
+            FlushInitialRetryDelay = TimeSpan.FromMilliseconds(10),
+            FlushMaxRetryDelay = TimeSpan.FromMilliseconds(10),
+        });
+
+        await sut.AppendAsync(SampleRecord("Recover"));
+        await Task.Delay(200);
+
+        var health = sut.GetHealth();
+        health.IsFaulted.Should().BeFalse();
+        health.FlushFailures.Should().Be(1); // one failed attempt was counted, then the retry succeeded
     }
 
     private sealed class RecordingBatchAuditStore : IBatchAuditStore

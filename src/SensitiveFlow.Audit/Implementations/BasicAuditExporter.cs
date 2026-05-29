@@ -116,6 +116,119 @@ public sealed class BasicAuditExporter : IAuditExporter
             "Parquet export requires external dependency. Use ParquetSharp or Apache.Arrow packages.");
     }
 
+    /// <summary>
+    /// Streams records as CSV to <paramref name="output"/>. Use this overload for large
+    /// datasets — unlike <see cref="ExportAsCsvAsync(IAsyncEnumerable{AuditRecord}, bool, CancellationToken)"/>,
+    /// it never materialises the full output in memory.
+    /// </summary>
+    public async Task ExportAsCsvToStreamAsync(
+        IAsyncEnumerable<AuditRecord> records,
+        Stream output,
+        bool includeHash = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(output);
+
+        // leaveOpen: true so the caller still owns the stream and can choose to flush/close.
+        await using var writer = new StreamWriter(output, leaveOpen: true);
+
+        var headers = new List<string>
+        {
+            "Id", "DataSubjectId", "Entity", "Field", "Operation", "Timestamp",
+            "ActorId", "IpAddressToken", "Details"
+        };
+        if (includeHash)
+        {
+            headers.Add("PreviousRecordHash");
+            headers.Add("CurrentRecordHash");
+        }
+        await writer.WriteLineAsync(string.Join(",", headers.Select(CsvEscape))).ConfigureAwait(false);
+
+        await foreach (var record in records.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            var values = new List<string>
+            {
+                record.Id.ToString(),
+                record.DataSubjectId,
+                record.Entity,
+                record.Field,
+                record.Operation.ToString(),
+                record.Timestamp.ToString("O"),
+                record.ActorId ?? string.Empty,
+                record.IpAddressToken ?? string.Empty,
+                record.Details ?? string.Empty
+            };
+            if (includeHash)
+            {
+                values.Add(record.PreviousRecordHash ?? string.Empty);
+                values.Add(record.CurrentRecordHash ?? string.Empty);
+            }
+            await writer.WriteLineAsync(string.Join(",", values.Select(CsvEscape))).ConfigureAwait(false);
+        }
+
+        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Streams records as a JSON array to <paramref name="output"/>. Prefer this overload over
+    /// <see cref="ExportAsJsonAsync(IAsyncEnumerable{AuditRecord}, bool, bool, CancellationToken)"/>
+    /// for datasets that don't fit comfortably in memory.
+    /// </summary>
+    public async Task ExportAsJsonToStreamAsync(
+        IAsyncEnumerable<AuditRecord> records,
+        Stream output,
+        bool includeHash = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(output);
+
+        // Utf8JsonWriter writes a streaming JSON array. We open '[', emit each record, then ']'.
+        // Indented = false to minimise byte count; callers wanting prettyPrint can wrap the output.
+        await using var jsonWriter = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = false });
+
+        jsonWriter.WriteStartArray();
+        await foreach (var record in records.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            jsonWriter.WriteStartObject();
+            jsonWriter.WriteString("id", record.Id.ToString());
+            jsonWriter.WriteString("dataSubjectId", record.DataSubjectId);
+            jsonWriter.WriteString("entity", record.Entity);
+            jsonWriter.WriteString("field", record.Field);
+            jsonWriter.WriteString("operation", record.Operation.ToString());
+            jsonWriter.WriteString("timestamp", record.Timestamp.ToString("O"));
+            if (record.ActorId is not null)
+            {
+                jsonWriter.WriteString("actorId", record.ActorId);
+            }
+            if (record.IpAddressToken is not null)
+            {
+                jsonWriter.WriteString("ipAddressToken", record.IpAddressToken);
+            }
+            if (record.Details is not null)
+            {
+                jsonWriter.WriteString("details", record.Details);
+            }
+            if (includeHash)
+            {
+                if (record.PreviousRecordHash is not null)
+                {
+                    jsonWriter.WriteString("previousRecordHash", record.PreviousRecordHash);
+                }
+                if (record.CurrentRecordHash is not null)
+                {
+                    jsonWriter.WriteString("currentRecordHash", record.CurrentRecordHash);
+                }
+            }
+            jsonWriter.WriteEndObject();
+            // Flush periodically so callers see progressive output rather than one big buffer dump.
+            await jsonWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        jsonWriter.WriteEndArray();
+        await jsonWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <inheritdoc />
     public IDictionary<string, object?> RecordToDictionary(
         AuditRecord record,

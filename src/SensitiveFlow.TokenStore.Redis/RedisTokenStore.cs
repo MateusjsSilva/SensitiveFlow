@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using SensitiveFlow.Core.Interfaces;
 
@@ -50,6 +51,12 @@ public sealed class RedisTokenStore : ITokenStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// StackExchange.Redis does not accept <see cref="CancellationToken"/> on its async APIs
+    /// (the operations are fire-and-await), so cancellation is observed via
+    /// <see cref="Task.WaitAsync(CancellationToken)"/>. The Redis command will still execute
+    /// to completion server-side; only the local wait is cancelled.
+    /// </remarks>
     public async Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(value);
@@ -58,13 +65,13 @@ public sealed class RedisTokenStore : ITokenStore
         var reverseKey = _reverseKeyPrefix + value;
 
         // Check if token already exists
-        var existingToken = await db.StringGetAsync(reverseKey);
+        var existingToken = await db.StringGetAsync(reverseKey).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (existingToken.HasValue && !existingToken.IsNull)
         {
             // Refresh TTL if configured
             if (_defaultExpiry.HasValue)
             {
-                await db.KeyExpireAsync(reverseKey, _defaultExpiry);
+                await db.KeyExpireAsync(reverseKey, _defaultExpiry).WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return existingToken.ToString();
@@ -79,11 +86,14 @@ public sealed class RedisTokenStore : ITokenStore
         _ = transaction.StringSetAsync(tokenKey, value, _defaultExpiry);
         _ = transaction.StringSetAsync(reverseKey, token, _defaultExpiry);
 
-        var success = await transaction.ExecuteAsync();
+        var success = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!success)
         {
+            // Do NOT include the value or token in the exception text — exceptions are commonly
+            // captured by APM (Sentry, Application Insights, etc.) and the value is PII while
+            // the token is the pseudonymization key. Either leak is a serious privacy regression.
             throw new InvalidOperationException(
-                $"Failed to store token mapping in Redis. Token: {token}, Value: {value}");
+                "Failed to store token mapping in Redis. The Redis transaction returned failure.");
         }
 
         return token;
@@ -97,12 +107,13 @@ public sealed class RedisTokenStore : ITokenStore
         var db = _redis.GetDatabase();
         var tokenKey = _keyPrefix + token;
 
-        var value = await db.StringGetAsync(tokenKey);
+        var value = await db.StringGetAsync(tokenKey).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!value.HasValue || value.IsNull)
         {
+            // Do NOT include the token in the exception message — APM/logs commonly capture
+            // exception text and the token is the pseudonymization key.
             throw new KeyNotFoundException(
-                $"Token '{token}' not found in Redis token store. " +
-                "It may have expired or never existed.");
+                "Token not found in Redis token store. It may have expired or never existed.");
         }
 
         return value.ToString();
@@ -121,7 +132,7 @@ public sealed class RedisTokenStore : ITokenStore
         var tokenKey = _keyPrefix + token;
 
         // First, resolve the value to delete the reverse mapping
-        var value = await db.StringGetAsync(tokenKey);
+        var value = await db.StringGetAsync(tokenKey).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!value.HasValue || value.IsNull)
         {
             return false;
@@ -134,23 +145,27 @@ public sealed class RedisTokenStore : ITokenStore
         _ = transaction.KeyDeleteAsync(tokenKey);
         _ = transaction.KeyDeleteAsync(reverseKey);
 
-        return await transaction.ExecuteAsync();
+        return await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Retrieves health information about the Redis connection.
     /// </summary>
+    /// <param name="logger">Optional logger; when provided, the underlying failure is recorded.</param>
     /// <returns><c>true</c> if Redis is reachable and responding; <c>false</c> otherwise.</returns>
-    public async Task<bool> IsHealthyAsync()
+    public async Task<bool> IsHealthyAsync(ILogger? logger = null)
     {
         try
         {
             var db = _redis.GetDatabase();
-            var pong = await db.ExecuteAsync("ping");
+            var pong = await db.ExecuteAsync("ping").ConfigureAwait(false);
             return pong?.ToString()?.Equals("PONG", StringComparison.OrdinalIgnoreCase) ?? false;
         }
-        catch
+        catch (Exception ex)
         {
+            // Log so operators can diagnose connectivity issues. Swallowing silently was
+            // the original behaviour but made remote Redis outages invisible.
+            logger?.LogWarning(ex, "Redis token store health check failed: {Message}", ex.Message);
             return false;
         }
     }

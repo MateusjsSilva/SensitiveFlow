@@ -74,7 +74,7 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
     {
         if (eventData.Context is not null)
         {
-            CaptureAuditRecords(eventData.Context);
+            await CaptureAuditRecordsAsync(eventData.Context, cancellationToken).ConfigureAwait(false);
         }
 
         return await base.SavingChangesAsync(eventData, result, cancellationToken);
@@ -82,11 +82,11 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
 
     /// <inheritdoc />
     /// <remarks>
-    /// <b>⚠ DEADLOCK RISK:</b> This override blocks the calling thread via <c>GetAwaiter().GetResult()</c>.
-    /// In ASP.NET Core the thread-pool synchronization context makes blocking on async code unsafe under high concurrency.
-    /// <b>DO NOT USE IN ASP.NET CORE.</b> Always use <c>DbContext.SaveChangesAsync</c> instead of <c>SaveChanges</c>.
-    /// This method is safe only in console apps or background jobs.
-    /// Consider using <see cref="SavingChangesAsync"/> instead for all production scenarios.
+    /// <b>⚠ DEADLOCK RISK:</b> Capture may call <c>IPseudonymizer.PseudonymizeAsync</c>, and this
+    /// sync override blocks the calling thread via <c>Task.Run(...).GetAwaiter().GetResult()</c>.
+    /// In ASP.NET Core the thread-pool synchronization context makes blocking on async code unsafe
+    /// under high concurrency. <b>DO NOT USE IN ASP.NET CORE.</b> Always use
+    /// <c>DbContext.SaveChangesAsync</c>. This method is safe only in console apps or background jobs.
     /// </remarks>
     public override InterceptionResult<int> SavingChanges(
         DbContextEventData eventData,
@@ -94,7 +94,11 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
     {
         if (eventData.Context is not null)
         {
-            CaptureAuditRecords(eventData.Context);
+            // Task.Run detaches from any captured SynchronizationContext (e.g. ASP.NET Core's
+            // request-thread context) so the inner await doesn't deadlock waiting for it to
+            // resume — see the override remarks above for the caveats.
+            var ctx = eventData.Context;
+            Task.Run(() => CaptureAuditRecordsAsync(ctx, CancellationToken.None)).GetAwaiter().GetResult();
         }
 
         return base.SavingChanges(eventData, result);
@@ -157,16 +161,26 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         return base.SaveChangesFailedAsync(eventData, cancellationToken);
     }
 
-    private void CaptureAuditRecords(DbContext context)
+    private async Task CaptureAuditRecordsAsync(DbContext context, CancellationToken cancellationToken)
     {
-        context.ChangeTracker.DetectChanges();
+        // When AutoDetectChangesEnabled is true (the default), EF Core runs DetectChanges()
+        // immediately before SavingChanges fires, so we'd be doing duplicate work to call it
+        // again. When the host disabled auto-detection for perf, we still need fresh entries —
+        // otherwise modified-state changes are missed and audit rows are dropped silently.
+        if (!context.ChangeTracker.AutoDetectChangesEnabled)
+        {
+            context.ChangeTracker.DetectChanges();
+        }
 
-        // Filter by entity state AND by whether the type has any sensitive properties
-        // before materializing, so non-sensitive entities never allocate a list entry.
         var entries = context.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
                      && SensitiveMemberCache.GetSensitiveProperties(e.Entity.GetType()).Count > 0)
             .ToList();
+
+        if (entries.Count == 0)
+        {
+            return;
+        }
 
         var timestamp = DateTimeOffset.UtcNow;
         var auditContext = ResolveAuditContext(context);
@@ -195,6 +209,8 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
                     }
                 }
 
+                var details = await BuildAuditDetailsAsync(entry.Entity, property, auditAction, pseudonymizer, cancellationToken).ConfigureAwait(false);
+
                 var record = new AuditRecord
                 {
                     DataSubjectId = dataSubjectId,
@@ -204,7 +220,7 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
                     Timestamp = timestamp,
                     ActorId = actorId,
                     IpAddressToken = ipToken,
-                    Details = BuildAuditDetails(entry.Entity, property, auditAction, pseudonymizer)
+                    Details = details
                 };
 
                 var pending = _pendingRecords.GetOrCreateValue(context);
@@ -216,7 +232,12 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
     private const string NullValueMarker = "[NULL]";
     private const string PseudonymizerUnavailableMarker = "[PSEUDONYMIZER_UNAVAILABLE]";
 
-    private static string? BuildAuditDetails(object entity, System.Reflection.PropertyInfo property, OutputRedactionAction action, IPseudonymizer? pseudonymizer)
+    private static async Task<string?> BuildAuditDetailsAsync(
+        object entity,
+        System.Reflection.PropertyInfo property,
+        OutputRedactionAction action,
+        IPseudonymizer? pseudonymizer,
+        CancellationToken cancellationToken)
     {
         if (action == OutputRedactionAction.None)
         {
@@ -238,7 +259,7 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
         {
             OutputRedactionAction.Redact => SensitiveFlowDefaults.RedactedPlaceholder,
             OutputRedactionAction.Mask => MaskValue(text, property.Name),
-            OutputRedactionAction.Pseudonymize => PseudonymizeValue(text, pseudonymizer),
+            OutputRedactionAction.Pseudonymize => await PseudonymizeValueAsync(text, pseudonymizer, cancellationToken).ConfigureAwait(false),
             _ => null,
         };
 
@@ -247,7 +268,7 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
             : $"Audit redaction action: {action}; value: {protectedValue}.";
     }
 
-    private static string PseudonymizeValue(string text, IPseudonymizer? pseudonymizer)
+    private static async Task<string> PseudonymizeValueAsync(string text, IPseudonymizer? pseudonymizer, CancellationToken cancellationToken)
     {
         if (pseudonymizer is null)
         {
@@ -255,7 +276,9 @@ public sealed class SensitiveDataAuditInterceptor : SaveChangesInterceptor
             return PseudonymizerUnavailableMarker;
         }
 
-        return pseudonymizer.Pseudonymize(text);
+        // Use the async API so the interceptor never blocks on synchronous-over-async I/O.
+        // Falling back to the deprecated sync overload would risk thread-pool starvation in ASP.NET Core.
+        return await pseudonymizer.PseudonymizeAsync(text, cancellationToken).ConfigureAwait(false);
     }
 
     private static string MaskValue(string text, string propertyName)

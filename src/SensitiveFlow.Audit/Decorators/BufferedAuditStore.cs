@@ -202,13 +202,13 @@ public sealed class BufferedAuditStore : IBatchAuditStore, IAsyncDisposable, IDi
 
                     if (batch.Count >= _options.MaxBatchSize)
                     {
-                        await FlushAsync(batch).ConfigureAwait(false);
+                        await FlushWithRetryAsync(batch).ConfigureAwait(false);
                     }
                 }
 
                 if (batch.Count > 0)
                 {
-                    await FlushAsync(batch).ConfigureAwait(false);
+                    await FlushWithRetryAsync(batch).ConfigureAwait(false);
                 }
             }
 
@@ -221,7 +221,7 @@ public sealed class BufferedAuditStore : IBatchAuditStore, IAsyncDisposable, IDi
             }
             if (batch.Count > 0)
             {
-                await FlushAsync(batch).ConfigureAwait(false);
+                await FlushWithRetryAsync(batch).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -229,9 +229,56 @@ public sealed class BufferedAuditStore : IBatchAuditStore, IAsyncDisposable, IDi
             _backgroundFailure = ex;
             Interlocked.Increment(ref _flushFailureCount);
             FlushFailuresCounter.Add(1);
-            _logger?.LogError(ex, "Buffered audit store background flush failed.");
+            _logger?.LogError(ex, "Buffered audit store background flush failed after exhausting retries.");
             _channel.Writer.TryComplete(ex);
         }
+    }
+
+    /// <summary>
+    /// Flushes <paramref name="batch"/> with bounded exponential-backoff retries. The
+    /// worker only faults (and the channel is completed with the exception) after all
+    /// retries are exhausted — a transient blip no longer kills the buffer permanently.
+    /// </summary>
+    private async Task FlushWithRetryAsync(List<AuditRecord> batch)
+    {
+        var attempt = 0;
+        var delay = _options.FlushInitialRetryDelay;
+        Exception? lastException = null;
+
+        while (attempt < _options.FlushMaxAttempts)
+        {
+            try
+            {
+                await FlushAsync(batch).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lastException = ex;
+                attempt++;
+                Interlocked.Increment(ref _flushFailureCount);
+                FlushFailuresCounter.Add(1);
+
+                if (attempt >= _options.FlushMaxAttempts)
+                {
+                    break;
+                }
+
+                _logger?.LogWarning(ex,
+                    "Buffered audit flush attempt {Attempt}/{MaxAttempts} failed; retrying in {DelayMs}ms.",
+                    attempt, _options.FlushMaxAttempts, delay.TotalMilliseconds);
+
+                await Task.Delay(delay).ConfigureAwait(false);
+                delay = TimeSpan.FromTicks(Math.Min(
+                    (long)(delay.Ticks * 2),
+                    _options.FlushMaxRetryDelay.Ticks));
+            }
+        }
+
+        // All retries exhausted — surface to ProcessAsync so the buffer faults.
+        throw new InvalidOperationException(
+            $"BufferedAuditStore failed to flush after {_options.FlushMaxAttempts} attempts.",
+            lastException);
     }
 
     private async Task FlushAsync(List<AuditRecord> batch)
@@ -275,6 +322,19 @@ public sealed class BufferedAuditStoreOptions
     /// dropped instead of blocking shutdown indefinitely. Default <c>5 seconds</c>.
     /// </summary>
     public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Maximum number of flush attempts before the background worker faults. Each failed attempt
+    /// waits <see cref="FlushInitialRetryDelay"/> doubled per retry up to
+    /// <see cref="FlushMaxRetryDelay"/>. Default <c>5</c>.
+    /// </summary>
+    public int FlushMaxAttempts { get; set; } = 5;
+
+    /// <summary>Initial delay before the first retry of a failed flush. Default <c>250ms</c>.</summary>
+    public TimeSpan FlushInitialRetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Maximum delay between flush retries. Default <c>5s</c>.</summary>
+    public TimeSpan FlushMaxRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>

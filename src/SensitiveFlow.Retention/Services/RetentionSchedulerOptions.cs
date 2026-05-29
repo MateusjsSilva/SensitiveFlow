@@ -30,6 +30,13 @@ public sealed class RetentionSchedulerOptions
     public int MaxBatchSize { get; set; } = 0;
 
     /// <summary>
+    /// Page size used when reading entities from the database. Entities are processed in
+    /// chunks of this size and persisted between chunks so memory stays bounded even on
+    /// very large tables. Defaults to <c>1000</c>.
+    /// </summary>
+    public int PageSize { get; set; } = 1000;
+
+    /// <summary>
     /// If true, exceptions during retention evaluation do not stop the scheduler.
     /// If false, any unhandled exception stops the background service.
     /// Defaults to true for resilience.

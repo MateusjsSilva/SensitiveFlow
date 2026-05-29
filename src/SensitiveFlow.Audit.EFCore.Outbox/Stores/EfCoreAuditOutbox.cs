@@ -12,7 +12,7 @@ namespace SensitiveFlow.Audit.EFCore.Outbox.Stores;
 /// EF Core-backed durable audit outbox. Persists outbox entries in the same transaction
 /// as the audit record for at-least-once delivery semantics with transactional guarantee.
 /// </summary>
-public sealed class EfCoreAuditOutbox : IDurableAuditOutbox
+public sealed class EfCoreAuditOutbox : IDurableAuditOutbox, ITransactionalAuditOutbox
 {
     private readonly IDbContextFactory<AuditDbContext> _factory;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -31,6 +31,31 @@ public sealed class EfCoreAuditOutbox : IDurableAuditOutbox
     {
         ArgumentNullException.ThrowIfNull(record);
 
+        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var entry = new AuditOutboxEntryEntity
+        {
+            AuditRecordId = record.Id.ToString(),
+            Payload = JsonSerializer.Serialize(record, JsonOptions),
+            EnqueuedAt = DateTimeOffset.UtcNow,
+        };
+        ctx.Set<AuditOutboxEntryEntity>().Add(entry);
+        await ctx.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// EF Core honours ambient <c>System.Transactions</c> automatically when the DbContext is
+    /// created inside an active <c>TransactionScope</c>: <c>SaveChangesAsync</c> enlists the
+    /// connection in the ambient transaction so this write commits or rolls back with whatever
+    /// other writes the scope is coordinating. We rely on that behaviour rather than
+    /// hand-rolling enlistment — EF abstracts the per-provider mechanics.
+    /// </remarks>
+    public async Task EnqueueInAmbientTransactionAsync(AuditRecord record, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        // CreateDbContextAsync inside a TransactionScope causes EF Core to open the connection
+        // already enlisted in the ambient transaction. No extra wiring needed at this layer.
         await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var entry = new AuditOutboxEntryEntity
         {

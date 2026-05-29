@@ -5,45 +5,32 @@ using System.Linq;
 namespace SensitiveFlow.TestKit.Threading;
 
 /// <summary>
-/// Thread-safe variant of in-memory audit store using ConcurrentBag.
+/// Thread-safe in-memory bag of arbitrary records, intended for stress-testing producer/consumer
+/// scenarios in test code. Implements <see cref="ITestRecordSink"/> instead of the durable
+/// <c>SensitiveFlow.Core.Interfaces.IAuditStore</c> — those have different responsibilities and
+/// the same name in the same import set would cause CS0104 ambiguity for consumers using both.
 /// </summary>
-public sealed class ThreadSafeAuditStore : IAuditStore
+public sealed class ThreadSafeAuditStore : ITestRecordSink
 {
     private readonly ConcurrentBag<object> _records = new();
 
-    /// <summary>
-    /// Gets all stored records (snapshot).
-    /// </summary>
+    /// <summary>Gets all stored records (snapshot).</summary>
     public IReadOnlyList<object> GetAllRecords() => _records.ToList().AsReadOnly();
 
-    /// <summary>
-    /// Adds a record thread-safely.
-    /// </summary>
+    /// <summary>Adds a record thread-safely.</summary>
     public void AddRecord(object record)
     {
         ArgumentNullException.ThrowIfNull(record);
         _records.Add(record);
     }
 
-    /// <summary>
-    /// Gets record count.
-    /// </summary>
+    /// <summary>Gets record count.</summary>
     public int RecordCount => _records.Count;
 
-    /// <summary>
-    /// Clears all records.
-    /// </summary>
-    public void Clear()
-    {
-        while (_records.TryTake(out _))
-        {
-            // Drain bag
-        }
-    }
+    /// <summary>Clears all records.</summary>
+    public void Clear() => _records.Clear();
 
-    /// <summary>
-    /// Gets records of a specific type.
-    /// </summary>
+    /// <summary>Gets records of a specific type.</summary>
     public IEnumerable<T> GetRecordsOfType<T>()
     {
         return _records.OfType<T>();
@@ -51,9 +38,11 @@ public sealed class ThreadSafeAuditStore : IAuditStore
 }
 
 /// <summary>
-/// Minimal audit store interface for testing.
+/// Minimal record-sink contract used by <see cref="ThreadSafeAuditStore"/> and consumed by
+/// TestKit fixtures. Renamed from the original <c>IAuditStore</c> to avoid colliding with the
+/// production <c>SensitiveFlow.Core.Interfaces.IAuditStore</c> when both namespaces are imported.
 /// </summary>
-public interface IAuditStore
+public interface ITestRecordSink
 {
     /// <summary>Gets all records.</summary>
     IReadOnlyList<object> GetAllRecords();
