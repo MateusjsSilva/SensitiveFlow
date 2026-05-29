@@ -6,6 +6,8 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SensitiveFlow.Analyzers.CodeFixes.Configuration;
+using SensitiveFlow.Analyzers.CodeFixes.SemanticContext;
 
 namespace SensitiveFlow.Analyzers.CodeFixes;
 
@@ -18,6 +20,12 @@ namespace SensitiveFlow.Analyzers.CodeFixes;
 [Shared]
 public sealed class WrapWithMaskCodeFixProvider : CodeFixProvider
 {
+    /// <summary>
+    /// Global configuration used by the bundled code-fix provider. Hosts that need different
+    /// pattern-based suggestions can mutate this during startup/test initialization.
+    /// </summary>
+    public static CodeFixConfiguration Configuration { get; } = CodeFixConfiguration.CreateDefault();
+
     /// <inheritdoc />
     public override ImmutableArray<string> FixableDiagnosticIds =>
         ImmutableArray.Create("SF0001", "SF0002");
@@ -34,6 +42,10 @@ public sealed class WrapWithMaskCodeFixProvider : CodeFixProvider
             return;
         }
 
+        var semanticModel = Configuration.EnableSemanticAnalysis
+            ? await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false)
+            : null;
+
         foreach (var diagnostic in context.Diagnostics)
         {
             var node = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
@@ -42,8 +54,7 @@ public sealed class WrapWithMaskCodeFixProvider : CodeFixProvider
                 continue;
             }
 
-            var memberName = ExtractMemberName(expression);
-            var maskMethod = ChooseMaskMethod(memberName);
+            var maskMethod = ChooseMaskMethod(expression, semanticModel, Configuration);
 
             context.RegisterCodeFix(
                 CodeAction.Create(
@@ -61,18 +72,44 @@ public sealed class WrapWithMaskCodeFixProvider : CodeFixProvider
         _                                   => string.Empty,
     };
 
-    private static string ChooseMaskMethod(string memberName)
+    internal static string ChooseMaskMethod(
+        ExpressionSyntax expression,
+        SemanticModel? semanticModel,
+        CodeFixConfiguration configuration)
+    {
+        var memberName = ExtractMemberName(expression);
+        var configured = configuration.GetMaskingMethodForProperty(memberName);
+        if (configured is not null && configuration.IsRecognizedMaskingMethod(configured))
+        {
+            return configured;
+        }
+
+        var semanticChoice = configuration.EnableSemanticAnalysis
+            ? SemanticAnalysisHelper.DetermineBestMaskMethod(expression, semanticModel, memberName)
+            : null;
+
+        if (semanticChoice is not null && configuration.IsRecognizedMaskingMethod(semanticChoice))
+        {
+            return semanticChoice;
+        }
+
+        return FallbackHeuristic(memberName);
+    }
+
+    private static string FallbackHeuristic(string memberName)
     {
         if (memberName.IndexOf("Email", System.StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return "MaskEmail";
         }
+
         if (memberName.IndexOf("Phone", System.StringComparison.OrdinalIgnoreCase) >= 0
             || memberName.IndexOf("Cel", System.StringComparison.OrdinalIgnoreCase) >= 0
             || memberName.IndexOf("Mobile", System.StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return "MaskPhone";
         }
+
         return "MaskName";
     }
 

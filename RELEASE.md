@@ -76,6 +76,15 @@ The `release.yml` workflow will automatically build, test (including container t
 
 Highlights of `preview.4`: tamper-evident audit hash chain (`HashChainingAuditStore` + `AddAuditHashChaining`), DI deadlock fix on singleton interceptor, `[DataSubjectId]` attribute, owned-type owner traversal, audit `details` markers (`[NULL]` / `[REDACTED]` / `[PSEUDONYMIZER_UNAVAILABLE]`).
 
-**In Development**: `1.0.0-preview.5` — DX stabilization phase ahead of `1.0`. Focus is on polishing what `preview.4` exposed during dogfooding rather than new features. Track progress in [CHANGELOG.md](CHANGELOG.md) under `[Unreleased]`.
+**In Development**: `1.0.0-preview.5` — DX stabilization and hardening ahead of `1.0`. Focus remains on polishing what `preview.4` exposed during dogfooding, plus closing the production-readiness gaps found in a package-by-package audit. Track progress in [CHANGELOG.md](CHANGELOG.md) under `[Unreleased]`.
+
+Current `preview.5` scope:
+
+- Production-integration DX: idempotent registration, `TryAdd` for host-owned services, fail-fast configuration paths, `IConfiguration` binding overloads, and conflict diagnostics.
+- Reliability hardening: `BufferedAuditStore` retries with backoff, `CachingTokenStore` race-free bounded LRU, async-safe audit interception, bounded EF Core token-store retries, and retention pagination/caching fixes.
+- Privacy hardening: Redis exception text no longer leaks token/value material; diagnostics/traces avoid `ex.Message` when that can carry sensitive text.
+- Outbox honesty and atomic path: docs now distinguish best-effort from atomic behavior, and transactional pairs can opt into a shared `TransactionScope` via `ITransactionalAuditOutbox`.
+- Test hardening: FsCheck property tests for `CachingTokenStore`, capability-marker coverage for transactional outbox routing, and extra assertions around trace status descriptions.
+- Supporting-package cleanup: `ThreadSafeAuditStore` no longer collides with the production `IAuditStore`, `HealthChecks` no longer reports token stores healthy without a probe, `WrapWithMaskCodeFixProvider` now actually uses its semantic/configuration helpers, and READMEs were corrected to match the real public surface.
 
 **Next release after preview.5**: `1.0.0-rc.1`, then `1.0.0` (first stable).

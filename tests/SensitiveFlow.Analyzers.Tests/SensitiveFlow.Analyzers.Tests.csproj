@@ -9,7 +9,9 @@
   <ItemGroup>
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <ProjectReference Include="..\..\src\SensitiveFlow.Analyzers\SensitiveFlow.Analyzers.csproj" />
+    <ProjectReference Include="..\..\src\SensitiveFlow.Analyzers.CodeFixes\SensitiveFlow.Analyzers.CodeFixes.csproj" />
     <ProjectReference Include="..\..\src\SensitiveFlow.Core\SensitiveFlow.Core.csproj" />
   </ItemGroup>
 

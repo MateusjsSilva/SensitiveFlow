@@ -22,6 +22,8 @@ A second audit pass closes the items that were deferred in the first preview.5 h
   `ITransactionalAuditOutbox`, the audit row + outbox row commit or roll back together. The
   best-effort path remains as the fallback for non-transactional pairs, documented in the
   class XML.
+- **Coverage note:** the dedicated outbox test currently verifies the capability marker and
+  routing contract rather than a full end-to-end rollback/commit integration scenario.
 
 #### Library-wide ConfigureAwait
 
@@ -36,8 +38,8 @@ A second audit pass closes the items that were deferred in the first preview.5 h
 - **`CachingTokenStorePropertyTests` uses FsCheck** to exercise the LRU and concurrent
   paths with random inputs and ~180 generated iterations per property. Guards the
   invariants the previous `ConcurrentQueue`-based implementation kept silently breaking:
-  cache size stays bounded, concurrent callers see consistent tokens, and the eviction loop
-  never throws.
+  concurrent callers see consistent tokens, repeated insertions preserve deterministic
+  token mapping, and the eviction loop never throws under mixed read/write races.
 
 #### Audit of supporting packages
 
@@ -50,6 +52,13 @@ A second audit pass closes the items that were deferred in the first preview.5 h
   `ex.Message`. The message can carry inner-store text (connection-string fragments,
   identifiers) and ends up in OpenTelemetry backends — the same leak class the Redis fix
   closed.
+- **`TokenStoreHealthCheck` is now honest when active probing is unavailable.** If a token
+  store does not implement `IHealthProbe`, the health check reports `Degraded` instead of
+  silently returning `Healthy` without verifying connectivity or durability.
+- **`WrapWithMaskCodeFixProvider` now uses its existing semantic and configuration helpers
+  at runtime.** Custom patterns from `CodeFixConfiguration` are consulted first, semantic
+  analysis can now suggest richer masking methods such as `MaskCreditCard`, and the legacy
+  name-based heuristic remains as the fallback.
 
 ### Hardening
 

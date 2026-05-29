@@ -92,6 +92,7 @@ public sealed class InstrumentedAuditStoreTests
             .WithMessage("boom");
         stopped.Should().NotBeNull();
         stopped!.Status.Should().Be(ActivityStatusCode.Error);
+        stopped.StatusDescription.Should().Be(typeof(InvalidOperationException).FullName);
     }
 
     [Fact]
@@ -161,6 +162,7 @@ public sealed class InstrumentedAuditStoreTests
             .WithMessage("batch failed");
         stopped.Should().NotBeNull();
         stopped!.Status.Should().Be(ActivityStatusCode.Error);
+        stopped.StatusDescription.Should().Be(typeof(InvalidOperationException).FullName);
     }
 
     [Fact]

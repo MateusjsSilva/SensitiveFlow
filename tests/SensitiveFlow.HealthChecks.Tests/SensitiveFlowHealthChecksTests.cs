@@ -48,6 +48,17 @@ public sealed class SensitiveFlowHealthChecksTests
     }
 
     [Fact]
+    public async Task TokenStoreCheck_WhenStoreDoesNotImplementProbe_ReturnsDegraded()
+    {
+        var check = new TokenStoreHealthCheck(new HealthyTokenStoreWithoutProbe());
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        result.Status.Should().Be(HealthStatus.Degraded);
+        result.Description.Should().Contain("does not implement IHealthProbe");
+    }
+
+    [Fact]
     public async Task AuditStoreCheck_WhenProbeFails_ReturnsUnhealthy()
     {
         var check = new AuditStoreHealthCheck(new FailingAuditStore());
@@ -90,7 +101,25 @@ public sealed class SensitiveFlowHealthChecksTests
         }
     }
 
-    private sealed class HealthyTokenStore : ITokenStore
+    private sealed class HealthyTokenStore : ITokenStore, IHealthProbe
+    {
+        public Task ProbeAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult("token");
+        }
+
+        public Task<string> ResolveTokenAsync(string token, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult("value");
+        }
+    }
+
+    private sealed class HealthyTokenStoreWithoutProbe : ITokenStore
     {
         public Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)
         {

@@ -23,11 +23,13 @@ public sealed class TokenStoreHealthCheck : IHealthCheck
     {
         try
         {
-            if (_store is IHealthProbe probe)
+            if (_store is not IHealthProbe probe)
             {
-                await probe.ProbeAsync(cancellationToken);
+                return HealthCheckResult.Degraded(
+                    "Token store does not implement IHealthProbe; health cannot be actively verified.");
             }
 
+            await probe.ProbeAsync(cancellationToken);
             return HealthCheckResult.Healthy("Token store resolved.");
         }
         catch (Exception ex)
