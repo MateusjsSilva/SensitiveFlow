@@ -13,7 +13,9 @@ BEGIN
         [Timestamp]      DATETIME2(7)  NOT NULL,
         [ActorId]        NVARCHAR(256) NULL,
         [IpAddressToken] NVARCHAR(128) NULL,
-        [Details]        NVARCHAR(2048) NULL
+        [Details]        NVARCHAR(2048) NULL,
+        [PreviousRecordHash] NVARCHAR(128) NULL,
+        [CurrentRecordHash]  NVARCHAR(128) NULL
     );
 END
 GO

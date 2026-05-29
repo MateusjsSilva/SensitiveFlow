@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS "SensitiveFlow_AuditRecords" (
     "Timestamp" TEXT NOT NULL,
     "ActorId" TEXT NULL,
     "IpAddressToken" TEXT NULL,
-    "Details" TEXT NULL
+    "Details" TEXT NULL,
+    "PreviousRecordHash" TEXT NULL,
+    "CurrentRecordHash" TEXT NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_SensitiveFlow_AuditRecords_RecordId"

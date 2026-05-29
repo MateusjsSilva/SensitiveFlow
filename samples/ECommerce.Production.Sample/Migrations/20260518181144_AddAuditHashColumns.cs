@@ -12,14 +12,16 @@ namespace ECommerce.Production.Sample.Migrations
         {
             migrationBuilder.AddColumn<string>(
                 name: "CurrentRecordHash",
-                table: "AuditRecords",
-                type: "nvarchar(max)",
+                table: "SensitiveFlow_AuditRecords",
+                type: "nvarchar(128)",
+                maxLength: 128,
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
                 name: "PreviousRecordHash",
-                table: "AuditRecords",
-                type: "nvarchar(max)",
+                table: "SensitiveFlow_AuditRecords",
+                type: "nvarchar(128)",
+                maxLength: 128,
                 nullable: true);
         }
 
@@ -28,11 +30,11 @@ namespace ECommerce.Production.Sample.Migrations
         {
             migrationBuilder.DropColumn(
                 name: "CurrentRecordHash",
-                table: "AuditRecords");
+                table: "SensitiveFlow_AuditRecords");
 
             migrationBuilder.DropColumn(
                 name: "PreviousRecordHash",
-                table: "AuditRecords");
+                table: "SensitiveFlow_AuditRecords");
         }
     }
 }

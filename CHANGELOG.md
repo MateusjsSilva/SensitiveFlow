@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### EF Core migrations alignment
+
+- Documented the EF Core dedicated-migrations flow in `docs/efcore.md`,
+  `tools/migrations/README.md`, and `src/SensitiveFlow.Audit.EFCore/README.md`.
+- Fixed `samples/ECommerce.Production.Sample` to apply
+  `AuditRecordEntityTypeConfiguration`, and refreshed its checked-in migrations so
+  the sample now maps `SensitiveFlow_AuditRecords` with the correct indexes and
+  column lengths.
+- Updated the packaged audit SQL scripts for SQL Server, PostgreSQL, and SQLite
+  to include `PreviousRecordHash` and `CurrentRecordHash`.
+
 ### DX hardening for production integration
 
 This rollup focuses on making the library safe to drop into apps with their own

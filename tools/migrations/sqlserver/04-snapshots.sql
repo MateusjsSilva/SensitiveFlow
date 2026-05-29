@@ -8,6 +8,7 @@ BEGIN
         [DataSubjectId]  NVARCHAR(256) NOT NULL,
         [Aggregate]      NVARCHAR(256) NOT NULL,
         [AggregateId]    NVARCHAR(256) NOT NULL,
+        [Operation]      INT           NOT NULL,
         [Timestamp]      DATETIME2(7)  NOT NULL,
         [ActorId]        NVARCHAR(256) NULL,
         [IpAddressToken] NVARCHAR(128) NULL,

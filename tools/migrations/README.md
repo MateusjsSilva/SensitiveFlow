@@ -64,5 +64,23 @@ dotnet ef migrations add SensitiveFlowInitial --context AuditDbContext
 dotnet ef database update --context AuditDbContext
 ```
 
+### Dedicated audit context: set `MigrationsAssembly`
+
+For the standalone `AuditDbContext`, EF Core otherwise tries to place migrations in the
+package assembly (`SensitiveFlow.Audit.EFCore`), which is not writable from your app.
+Configure a migrations assembly that you own:
+
+```csharp
+var auditMigrationsAssembly = typeof(MyAuditMigrationsMarker).Assembly.GetName().Name;
+
+builder.Services.AddEfCoreAuditStore(audit =>
+    audit.UseSqlServer(
+        connectionString,
+        sql => sql.MigrationsAssembly(auditMigrationsAssembly)));
+```
+
+The same callback pattern works for PostgreSQL (`UseNpgsql`) and SQLite (`UseSqlite` with
+its provider-specific migrations assembly option, when needed).
+
 The included scripts mirror what EF Core would emit for the default table
 names and `null` schema (so they remain provider-agnostic by default).

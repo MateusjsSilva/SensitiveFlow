@@ -81,15 +81,15 @@ builder.Services.AddSensitiveFlowEFCore();
 
 ### Separate Audit Database
 ```csharp
-// Main application DB
-builder.Services.AddDbContext<AppDbContext>();
+var auditMigrationsAssembly = typeof(MyAuditMigrationsMarker).Assembly.GetName().Name;
 
-// Dedicated audit DB (better isolation)
-builder.Services.AddDbContext<AuditDbContext>(options =>
-    options.UseSqlServer(auditConnectionString)
-);
-builder.Services.AddEfCoreAuditStore<AuditDbContext>();
+builder.Services.AddEfCoreAuditStore(options => options.UseSqlServer(
+        auditConnectionString,
+        sql => sql.MigrationsAssembly(auditMigrationsAssembly)));
 ```
+
+This matters for `dotnet ef migrations add`: without `MigrationsAssembly(...)`, EF Core
+tries to emit migrations into `SensitiveFlow.Audit.EFCore`, which belongs to the package.
 
 ### Querying Audit Trail
 ```csharp

@@ -535,4 +535,5 @@ public sealed class IAuditLogRetentionViaDITests : IAsyncLifetime
         provider.GetService<IDbContextFactory<AuditDbContext>>().Should().NotBeNull();
         provider.GetRequiredService<IAuditStore>().Should().BeOfType<EfCoreAuditStore<AuditDbContext>>();
     }
+
 }

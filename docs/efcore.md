@@ -62,6 +62,41 @@ builder.Services.AddEfCoreAuditStore<AppDbContext>();
 builder.Services.AddSensitiveFlowEFCore();
 ```
 
+### Migrations assembly for dedicated audit contexts
+
+When you use the standalone `AuditDbContext`, `dotnet ef migrations add` defaults to the
+assembly that contains `AuditDbContext` (`SensitiveFlow.Audit.EFCore`). That assembly lives
+inside the package, so your app cannot write migrations there.
+
+Point EF Core at a migrations assembly you own:
+
+```csharp
+var auditMigrationsAssembly = typeof(MyAuditMigrationsMarker).Assembly.GetName().Name;
+
+builder.Services.AddSensitiveFlow(sf => sf.UseEfCoreAuditStore(audit =>
+    audit.UseSqlServer(
+        builder.Configuration.GetConnectionString("Audit"),
+        sql => sql.MigrationsAssembly(auditMigrationsAssembly))));
+```
+
+The same pattern works without the builder shortcut:
+
+```csharp
+var auditMigrationsAssembly = typeof(MyAuditMigrationsMarker).Assembly.GetName().Name;
+
+builder.Services.AddEfCoreAuditStore(audit =>
+    audit.UseNpgsql(
+        builder.Configuration.GetConnectionString("Audit"),
+        npgsql => npgsql.MigrationsAssembly(auditMigrationsAssembly)));
+```
+
+Then generate migrations from your app or a dedicated migrations project:
+
+```bash
+dotnet ef migrations add InitialAudit --context AuditDbContext
+dotnet ef database update --context AuditDbContext
+```
+
 Then wire the interceptor into your `DbContext`:
 
 ```csharp

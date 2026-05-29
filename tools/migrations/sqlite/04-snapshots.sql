@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS "SensitiveFlow_AuditSnapshots" (
     "DataSubjectId" TEXT NOT NULL,
     "Aggregate" TEXT NOT NULL,
     "AggregateId" TEXT NOT NULL,
+    "Operation" INTEGER NOT NULL,
     "Timestamp" TEXT NOT NULL,
     "ActorId" TEXT NULL,
     "IpAddressToken" TEXT NULL,

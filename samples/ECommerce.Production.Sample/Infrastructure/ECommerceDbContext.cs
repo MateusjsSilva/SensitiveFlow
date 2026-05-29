@@ -2,6 +2,7 @@ using ECommerce.Production.Sample.Models;
 using Microsoft.EntityFrameworkCore;
 using SensitiveFlow.Audit;
 using SensitiveFlow.Audit.EFCore;
+using SensitiveFlow.Audit.EFCore.Configuration;
 using SensitiveFlow.Audit.EFCore.Entities;
 using SensitiveFlow.EFCore;
 
@@ -88,7 +89,6 @@ public class ECommerceDbContext : DbContext
             entity.HasIndex(oi => oi.OrderId);
         });
 
-        // AuditRecord is managed by SensitiveFlow automatically
-        // No need for manual configuration
+        modelBuilder.ApplyConfiguration(new AuditRecordEntityTypeConfiguration());
     }
 }
