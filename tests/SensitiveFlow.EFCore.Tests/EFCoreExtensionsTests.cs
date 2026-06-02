@@ -23,6 +23,20 @@ public sealed class EFCoreExtensionsTests
     }
 
     [Fact]
+    public void AddSensitiveFlowEFCore_InterceptorDoesNotCaptureScopedFallbacks()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(Substitute.For<IAuditStore>());
+        services.AddScoped<IAuditContext, FakeAuditContext>();
+        services.AddScoped<IPseudonymizer, FakePseudonymizer>();
+        services.AddSensitiveFlowEFCore();
+
+        var provider = services.BuildServiceProvider(validateScopes: true);
+
+        provider.GetRequiredService<SensitiveDataAuditInterceptor>().Should().NotBeNull();
+    }
+
+    [Fact]
     public void AddSensitiveFlowEFCore_RegistersNullAuditContext()
     {
         var services = new ServiceCollection();
@@ -70,5 +84,20 @@ public sealed class EFCoreExtensionsTests
     {
         public string? ActorId => "fake-actor";
         public string? IpAddressToken => null;
+    }
+
+    private sealed class FakePseudonymizer : IPseudonymizer
+    {
+        public string Pseudonymize(string value) => $"pseudo:{value}";
+
+        public Task<string> PseudonymizeAsync(string value, CancellationToken cancellationToken = default)
+            => Task.FromResult(Pseudonymize(value));
+
+        public string Reverse(string token) => token;
+
+        public Task<string> ReverseAsync(string token, CancellationToken cancellationToken = default)
+            => Task.FromResult(token);
+
+        public bool CanPseudonymize(string value) => !string.IsNullOrEmpty(value);
     }
 }

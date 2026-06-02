@@ -36,7 +36,9 @@ public static class EFCoreServiceCollectionExtensions
     public static IServiceCollection AddSensitiveFlowEFCore(this IServiceCollection services)
     {
         services.TryAddSingleton<IAuditContext>(NullAuditContext.Instance);
-        services.AddSingleton<SensitiveDataAuditInterceptor>();
+        services.AddSingleton(sp => new SensitiveDataAuditInterceptor(
+            sp.GetRequiredService<IAuditStore>(),
+            NullAuditContext.Instance));
         return services;
     }
 

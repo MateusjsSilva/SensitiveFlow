@@ -138,6 +138,25 @@ public sealed class SensitiveFlowWebServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddSensitiveFlowWeb_WithScopedContextAndPseudonymizer_ResolvesInterceptorWithScopeValidation()
+    {
+        var services = new ServiceCollection();
+
+        services.AddSensitiveFlowWeb(options =>
+        {
+            options.UseEfCoreStores(
+                audit => audit.UseSqlite("Data Source=:memory:"),
+                tokens => tokens.UseSqlite("Data Source=:memory:"));
+            options.EnableEfCoreAudit();
+            options.EnableAspNetCoreContext();
+        });
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+
+        provider.GetRequiredService<SensitiveDataAuditInterceptor>().Should().NotBeNull();
+    }
+
+    [Fact]
     public void AddSensitiveFlowWeb_UseEfCoreAuditStore_RegistersInterceptorThroughBuilder()
     {
         var services = new ServiceCollection();
