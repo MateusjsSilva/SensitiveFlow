@@ -602,7 +602,7 @@ Edit `appsettings.json`:
 - [SensitiveFlow.EFCore README](../src/SensitiveFlow.EFCore/README.md) — Automatic auditing
 - [SensitiveFlow.AspNetCore README](../src/SensitiveFlow.AspNetCore/README.md) — HTTP context
 - [SensitiveFlow.Analyzers README](../src/SensitiveFlow.Analyzers/README.md) — Compile-time checks
-- [PACKAGES_OVERVIEW.md](../PACKAGES_OVERVIEW.md) — Complete package reference
+- [Package reference](../docs/package-reference.md)
 
 ---
 

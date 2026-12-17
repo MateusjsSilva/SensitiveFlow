@@ -170,18 +170,17 @@ See [Database Providers](docs/database-providers.md) for per-provider setup and 
 
 Once the basics work, explore:
 
-- **[Durable Outbox](docs/audit.md#audit-outbox)** — guaranteed audit delivery even if database is temporarily unavailable
+- **[Durable outbox](docs/outbox-example.md)** — persist audit events for asynchronous delivery with retries and dead-letter handling
 - **[Retry, Backoff & Dead Letters](docs/audit.md#retrying-transient-failures)** — automatic exponential backoff with jitter for transient audit failures, plus outbox dead-letter handling for exhausted delivery attempts
 - **[Transactional EF Core Audit](docs/efcore.md)** — audit sensitive EF Core changes from `SaveChangesAsync` with request actor/IP context attached
 - **[Tamper-Evident Audit Chain](docs/audit.md#tamper-evident-hash-chain)** — SHA-256 linked records for integrity verification
 - **[Health Checks](docs/policies-discovery-health.md)** — monitor audit stores, token stores, and outbox infrastructure
 - **[Internal Diagnostics](docs/diagnostics.md)** — OpenTelemetry-friendly spans, metrics, and package diagnostics for the SensitiveFlow pipeline
-- **[Profiles](docs/policies.md)** — switch from `Balanced` to `Strict` (redact everything) or `Permissive` (trust some fields)
-- **[Custom policies](docs/policies.md)** — define your own classification rules
+- **[Profiles and policies](docs/policies-discovery-health.md#policy-engine-and-profiles)** — choose a profile and define rules for your data categories
 - **[OpenTelemetry](docs/diagnostics.md)** — wire SensitiveFlow ActivitySource/Meter into your existing tracing and metrics backend
 - **[Redis distributed token store](docs/backends-example.md#redis---token-store-distributed)** — share reversible pseudonymization tokens across app instances
-- **[Caching token store](docs/anonymization.md#caching)** — speed up pseudonymization lookups with in-memory cache
-- **[Data subject reports](docs/anonymization.md#export)** — customize what fields appear in privacy reports
+- **[Caching token store](docs/anonymization.md#caching-token-mappings)** — speed up pseudonymization lookups with in-memory cache
+- **[Data subject reports](docs/anonymization.md#data-subject-export-portability)** — customize what fields appear in privacy reports
 
 See the [full documentation](docs/README.md) for all features.
 
@@ -205,7 +204,7 @@ dotnet run
 | Sample | Focus | Use Case |
 |--------|-------|----------|
 | **QuickStart.Sample** | Minimal setup | Learning basics |
-| **WebApi.Sample** | Full features | Production reference |
+| **WebApi.Sample** | ASP.NET Core controllers | Audit, redaction, export, and erasure |
 | **MinimalApi.Sample** | Minimal APIs | Modern ASP.NET Core routing |
 | **Redis.Sample** | Console app | Standalone token generation |
 | **Redis.Microservice.Sample** | Multi-instance API | Horizontal scaling, distributed token store with health checks and Swagger |
@@ -254,20 +253,13 @@ See [Package Reference](docs/package-reference.md) for the full setup matrix and
 
 ## Performance
 
-All 7 packages have been benchmarked across 67 tests showing **< 5% overhead** on typical API requests. See [Performance Benchmarks](BENCHMARK_SUMMARY.md) for detailed results including:
-- Retention policy evaluation: **27 nanoseconds**
-- Redis token store: **2-5ms per operation**
-- JSON masking: **<1ms per object**
-- Logging redaction: **<1ms per message**
-- Audit write: **<0.5ms** (in-memory) to **2-4ms** (database)
+The [benchmark suite](tests/SensitiveFlow.Benchmarks/README.md) measures audit storage, redaction, pseudonymization, and retention. The guide shows how to run the measurements against your runtime and storage provider.
 
 ## Documentation
 
 **Getting Started:**
 - [Documentation index](docs/README.md)
 - [Getting Started](docs/getting-started.md)
-- [Quick Start (30 minutes)](docs/getting-started.md#quick-start)
-- [Performance Benchmarks](BENCHMARK_SUMMARY.md) — 67 benchmarks, <5% overhead, production-ready
 
 **Feature Guides:**
 - [Package reference](docs/package-reference.md)
@@ -279,19 +271,17 @@ All 7 packages have been benchmarked across 67 tests showing **< 5% overhead** o
 - [Retention & erasure](docs/retention.md)
 
 **Distributed Systems:**
-- [Redis Token Store](docs/backends-example.md#redis--token-store-distributed) — `SensitiveFlow.TokenStore.Redis` for multi-instance pseudonymization
+- [Redis Token Store](docs/backends-example.md#redis---token-store-distributed) — `SensitiveFlow.TokenStore.Redis` for multi-instance pseudonymization
 - [Alternative backends](docs/backends-example.md)
-- [Performance benchmarks](BENCHMARK_SUMMARY.md#package-by-package-results) — Redis store performance analysis
 
 **Troubleshooting & Best Practices:**
 - [Troubleshooting guide](docs/troubleshooting.md) — Diagnose common issues
 - [Common pitfalls](docs/common-pitfalls.md) — 12 mistakes to avoid
-- [AI skill guide](docs/ai-skill-sensitiveflow.md)
 
 **Advanced Topics:**
-- [Data subject export](docs/anonymization.md#export)
+- [Data subject export](docs/anonymization.md#data-subject-export-portability)
 - [OpenTelemetry diagnostics](docs/diagnostics.md)
-- [Custom audit policies](docs/policies.md)
+- [Audit policies](docs/policies-discovery-health.md#policy-engine-and-profiles)
 
 ## Design Principles
 

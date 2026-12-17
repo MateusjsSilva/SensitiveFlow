@@ -198,6 +198,6 @@ docker-compose down -v    # also remove volumes (deletes SQL data)
 
 ## See also
 
-- [BENCHMARK_SUMMARY.md](../../BENCHMARK_SUMMARY.md) — performance baselines
-- [PACKAGES_OVERVIEW.md](../../PACKAGES_OVERVIEW.md) — package reference
+- [Benchmark suite](../../tests/SensitiveFlow.Benchmarks/README.md)
+- [Package reference](../../docs/package-reference.md)
 - [docs/](../../docs/) — feature documentation (audit.md, efcore.md, anonymization.md)

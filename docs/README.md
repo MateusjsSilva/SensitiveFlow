@@ -7,7 +7,6 @@ Use this page as the documentation index. The files are grouped by task so contr
 - [Getting started](getting-started.md): first installation and minimal setup.
 - [Package reference](package-reference.md): what each NuGet package contains and when to install it.
 - [Attributes](attributes.md): how to classify personal, sensitive, and retention-managed fields.
-- [Performance Benchmarks](../BENCHMARK_SUMMARY.md): complete performance analysis of all 7 packages (67 benchmarks, <5% overhead).
 
 ## Runtime integrations
 
@@ -19,7 +18,6 @@ Use this page as the documentation index. The files are grouped by task so contr
 - [Logging](logging.md): `ILogger` redaction provider and limits.
 - [Diagnostics](diagnostics.md): OpenTelemetry ActivitySource/Meter integration.
 - [Policies, discovery, and health](policies-discovery-health.md): shared profiles, policy rules, discovery reports, startup validation, health checks, and CLI scans.
-- [Performance Monitoring](../BENCHMARK_SUMMARY.md): benchmark results, performance thresholds, and production readiness criteria.
 
 ## Data protection workflows
 
@@ -33,10 +31,7 @@ Use this page as the documentation index. The files are grouped by task so contr
 - [TestKit](testkit.md): contract tests for `IAuditStore` and `ITokenStore`, plus leak assertions.
 - [Source generators](package-reference.md#sensitiveflowsourcegenerators): generated metadata overview.
 - [SensitiveFlow Tool](policies-discovery-health.md#cli-tool): `sensitiveflow scan` report generation.
-
-## AI usage
-
-- [AI skill guide](ai-skill-sensitiveflow.md): instructions for AI agents that need to apply SensitiveFlow correctly in an application.
+- [Benchmarks](../tests/SensitiveFlow.Benchmarks/README.md) for running and interpreting performance measurements.
 
 ## Recommended reading paths
 
@@ -71,9 +66,3 @@ For advanced composition (per-package control):
 1. [Getting started / Choosing an entry point](getting-started.md#choosing-an-entry-point)
 2. [Package reference](package-reference.md#registration-entry-points) - `AddSensitiveFlowWeb(...)` composition vs `AddSensitiveFlow(sf => ...)` builder.
 3. [Package reference](package-reference.md) - per-package setup matrix with granular `Add*()` calls.
-
-For AI-assisted implementation:
-
-1. [AI skill guide](ai-skill-sensitiveflow.md)
-2. [Package reference](package-reference.md)
-3. The module-specific guide for the feature being changed.

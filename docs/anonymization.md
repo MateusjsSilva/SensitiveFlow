@@ -398,6 +398,6 @@ var export = auditExporter.BuildExport(customerId, auditRecords);
 
 ---
 
-**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for performance baselines across all runtimes.**
+See the [benchmark suite](../tests/SensitiveFlow.Benchmarks/README.md) for reproducible performance measurements.
 
 

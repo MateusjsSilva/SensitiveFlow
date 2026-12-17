@@ -644,4 +644,4 @@ services.AddAuditReplication(options =>
 
 ---
 
-**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for detailed performance baselines and capacity planning.**
+See the [benchmark suite](../tests/SensitiveFlow.Benchmarks/README.md) for audit store measurements.

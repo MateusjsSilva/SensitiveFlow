@@ -568,7 +568,7 @@ severity.
 - **Enhanced XML documentation**: Updated all controller endpoint XML docs with detailed remarks explaining redaction strategies, soft delete behavior, partial update support, and audit trail integration.
 - **Production-ready infrastructure**: Docker Compose setup with SQL Server, Redis, and Prometheus. Full health checks, Prometheus metrics export for Kestrel and HTTP requests, and automated database migrations with seed data.
 - **Integration test suites**: `AnonymizationIntegrationTests.cs` (191 tests covering incremental export tracking, streaming exports, linked discovery, anonymization validation) and `EFCoreIntegrationTests.cs` (91 tests covering snapshot integrity, encryption, query building, alerts, compression, replication).
-- **Documentation updates**: Added "Advanced Features" sections to `docs/anonymization.md`, `docs/audit.md`, and `docs/efcore.md` with code examples and performance characteristics. All sections reference `BENCHMARK_SUMMARY.md` for performance baselines.
+- **Documentation updates**: Added "Advanced Features" sections to `docs/anonymization.md`, `docs/audit.md`, and `docs/efcore.md` with code examples and performance characteristics.
 
 ### Changed
 

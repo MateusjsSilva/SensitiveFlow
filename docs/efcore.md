@@ -400,4 +400,4 @@ var restored = await archival.DecompressAsync(compressed);
 
 ---
 
-**See [../BENCHMARK_SUMMARY.md](../BENCHMARK_SUMMARY.md) for performance baselines and capacity planning guidelines.**
+See the [benchmark suite](../tests/SensitiveFlow.Benchmarks/README.md) for measuring the EF Core interceptor.

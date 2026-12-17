@@ -10,6 +10,9 @@ TestResults*/
 coverage/
 BenchmarkDotNet.Artifacts/
 
+## Local tool settings
+.claude/settings.local.json
+
 ## Local sample/runtime artifacts
 logs/
 *.db

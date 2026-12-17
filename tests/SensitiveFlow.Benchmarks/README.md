@@ -436,7 +436,7 @@ These items are beyond the scope of the current benchmarking suite but could be 
 - **Hot path profiling**: Use external profilers (dotTrace, flame graphs) to identify optimization opportunities
 - **Stress testing**: Sustained load testing (high concurrency over extended periods)
 
-See [BENCHMARK_SUMMARY.md](../../BENCHMARK_SUMMARY.md) for current results and CI/CD integration guidelines.
+See the [benchmarking guide](docs/benchmarking.md) for comparing runs and configuring CI.
 
 ## References
 
