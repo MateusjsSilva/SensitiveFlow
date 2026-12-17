@@ -6,11 +6,14 @@ on:
     - cron: '0 6 * * 1'
 
 jobs:
-  audit-efcore-postgres:
-    name: Audit EFCore PostgreSQL
+  provider-tests:
+    name: Provider tests
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    strategy:
+      matrix:
+        suite: [SensitiveFlow.Audit.EFCore.ContainerTests, SensitiveFlow.TokenStore.Redis.ContainerTests]
 
     steps:
       - uses: actions/checkout@v4
@@ -21,19 +24,19 @@ jobs:
           dotnet-version: '10.x'
 
       - name: Restore
-        run: dotnet restore tests/SensitiveFlow.Audit.EFCore.ContainerTests/SensitiveFlow.Audit.EFCore.ContainerTests.csproj
+        run: dotnet restore tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj
 
       - name: Test
         run: >
           dotnet test
-          tests/SensitiveFlow.Audit.EFCore.ContainerTests/SensitiveFlow.Audit.EFCore.ContainerTests.csproj
+          tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj
           --configuration Release
           --no-restore
-          --logger "trx;LogFileName=container-tests.trx"
+          --logger "trx;LogFilePrefix=container-tests"
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: container-test-results
+          name: ${{ matrix.suite }}-results
           path: tests/**/TestResults/**/*.trx

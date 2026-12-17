@@ -84,7 +84,7 @@ Core of the library with attributes, enums, interfaces, and models shared across
 - **`IAuditStore`** — Interface for audit record persistence
 - **`IBatchAuditStore`** — Extension allowing batch record insertion
 - **`IPseudonymizer`** — Interface for data pseudonymization
-- **`IDataSubjectExportService`** — Interface for data subject export
+- **`IDataSubjectExporter`** — Interface for data subject export
 
 ### Models
 - **`AuditRecord`** — Represents an audit trail entry

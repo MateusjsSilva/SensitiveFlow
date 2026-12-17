@@ -2,6 +2,8 @@ using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SensitiveFlow.Anonymization.Decorators;
+using SensitiveFlow.Core.Exceptions;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.TokenStore.EFCore;
 using SensitiveFlow.TokenStore.EFCore.Configuration;
@@ -41,6 +43,20 @@ public sealed class EfCoreTokenStoreTests : IAsyncLifetime
             await _provider.DisposeAsync();
         }
         await _connection.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task CachedStoreProbe_VerifiesMappedTableWithoutCreatingMappings()
+    {
+        var store = new CachingTokenStore(_provider.GetRequiredService<ITokenStore>());
+        Assert.True(store.CanProbe);
+        await store.ProbeAsync();
+
+        var factory = _provider.GetRequiredService<IDbContextFactory<TokenDbContext>>();
+        await using var database = await factory.CreateDbContextAsync();
+        Assert.Empty(await database.TokenMappings.ToListAsync());
+        await database.Database.ExecuteSqlRawAsync("DROP TABLE SensitiveFlow_TokenMappings");
+        await Assert.ThrowsAsync<SensitiveFlowSchemaNotInitializedException>(() => store.ProbeAsync());
     }
 
     [Fact]

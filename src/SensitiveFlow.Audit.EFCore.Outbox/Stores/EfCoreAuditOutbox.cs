@@ -3,16 +3,17 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using SensitiveFlow.Audit.EFCore;
 using SensitiveFlow.Audit.EFCore.Outbox.Entities;
+using SensitiveFlow.Audit.EFCore.Stores;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
 
 namespace SensitiveFlow.Audit.EFCore.Outbox.Stores;
 
 /// <summary>
-/// EF Core-backed durable audit outbox. Persists outbox entries in the same transaction
-/// as the audit record for at-least-once delivery semantics with transactional guarantee.
+/// EF Core-backed durable audit outbox for at-least-once delivery. A compatible audit store
+/// can stage both rows in the same context and save them in one transaction.
 /// </summary>
-public sealed class EfCoreAuditOutbox : IDurableAuditOutbox, ITransactionalAuditOutbox
+public sealed class EfCoreAuditOutbox : IDurableAuditOutbox, ITransactionalAuditOutbox, IAtomicAuditOutbox
 {
     private readonly IDbContextFactory<AuditDbContext> _factory;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -32,40 +33,44 @@ public sealed class EfCoreAuditOutbox : IDurableAuditOutbox, ITransactionalAudit
         ArgumentNullException.ThrowIfNull(record);
 
         await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var entry = new AuditOutboxEntryEntity
-        {
-            AuditRecordId = record.Id.ToString(),
-            Payload = JsonSerializer.Serialize(record, JsonOptions),
-            EnqueuedAt = DateTimeOffset.UtcNow,
-        };
-        ctx.Set<AuditOutboxEntryEntity>().Add(entry);
+        ctx.Set<AuditOutboxEntryEntity>().Add(CreateEntry(record));
         await ctx.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// EF Core honours ambient <c>System.Transactions</c> automatically when the DbContext is
-    /// created inside an active <c>TransactionScope</c>: <c>SaveChangesAsync</c> enlists the
-    /// connection in the ambient transaction so this write commits or rolls back with whatever
-    /// other writes the scope is coordinating. We rely on that behaviour rather than
-    /// hand-rolling enlistment — EF abstracts the per-provider mechanics.
-    /// </remarks>
-    public async Task EnqueueInAmbientTransactionAsync(AuditRecord record, CancellationToken cancellationToken = default)
+    public async Task<bool> TryAppendAndEnqueueAsync(
+        IAuditStore auditStore,
+        IReadOnlyCollection<AuditRecord> records,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(record);
-
-        // CreateDbContextAsync inside a TransactionScope causes EF Core to open the connection
-        // already enlisted in the ambient transaction. No extra wiring needed at this layer.
-        await using var ctx = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var entry = new AuditOutboxEntryEntity
+        ArgumentNullException.ThrowIfNull(records);
+        if (auditStore is not EfCoreAuditStore<AuditDbContext> efStore || !efStore.UsesFactory(_factory))
         {
-            AuditRecordId = record.Id.ToString(),
-            Payload = JsonSerializer.Serialize(record, JsonOptions),
-            EnqueuedAt = DateTimeOffset.UtcNow,
-        };
-        ctx.Set<AuditOutboxEntryEntity>().Add(entry);
-        await ctx.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        await efStore.AppendRangeAsync(
+            records,
+            context => context.Set<AuditOutboxEntryEntity>().AddRange(records.Select(CreateEntry)),
+            cancellationToken).ConfigureAwait(false);
+        return true;
     }
+
+    private static AuditOutboxEntryEntity CreateEntry(AuditRecord record) => new()
+    {
+        AuditRecordId = record.Id.ToString(),
+        Payload = JsonSerializer.Serialize(record, JsonOptions),
+        EnqueuedAt = DateTimeOffset.UtcNow
+    };
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// For providers that support ambient transactions, EF Core can enlist the connection
+    /// in an active <c>TransactionScope</c>. The paired EF Core store uses
+    /// <see cref="TryAppendAndEnqueueAsync"/> to share a single context.
+    /// </remarks>
+    public Task EnqueueInAmbientTransactionAsync(AuditRecord record, CancellationToken cancellationToken = default)
+        => EnqueueAsync(record, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AuditOutboxEntry>> DequeueBatchAsync(int max, CancellationToken cancellationToken = default)

@@ -38,6 +38,18 @@ sqlite3 mydb.db ".read tools/migrations/sqlite/02-outbox.sql"
 sqlite3 mydb.db ".read tools/migrations/sqlite/03-tokens.sql"
 ```
 
+For an existing SQLite audit database created before the hash columns were introduced,
+run the upgrade against the database that contains `SensitiveFlow_AuditRecords`.
+The script adds whichever hash columns are missing and preserves existing records.
+It is safe to rerun and also accepts a database initialized with the current schema.
+
+```powershell
+python tools/migrations/sqlite/upgrade-audit-hashes.py mydb.db
+```
+
+On PostgreSQL and SQL Server, rerun `01-audit.sql` against the existing database
+to add any missing hash columns.
+
 ### SQL Server
 
 ```powershell

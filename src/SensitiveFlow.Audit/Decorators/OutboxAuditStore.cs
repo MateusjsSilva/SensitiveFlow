@@ -16,7 +16,13 @@ namespace SensitiveFlow.Audit.Decorators;
 /// <list type="bullet">
 /// <item>
 /// <description>
-/// <b>Atomic path</b> — when the inner store implements <see cref="IAuditStoreTransaction"/>
+/// <b>Shared store path</b> — an <see cref="IAtomicAuditOutbox"/> can write both records in
+/// the same transaction when the inner store is compatible.
+/// </description>
+/// </item>
+/// <item>
+/// <description>
+/// <b>Ambient path</b> — when the inner store implements <see cref="IAuditStoreTransaction"/>
 /// and the outbox implements <see cref="ITransactionalAuditOutbox"/>, both writes execute
 /// inside a single <see cref="TransactionScope"/>. EF Core enlists each underlying
 /// connection in the ambient transaction so the pair commits or rolls back together.
@@ -49,7 +55,12 @@ public sealed class OutboxAuditStore : IBatchAuditStore
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        if (_outbox is ITransactionalAuditOutbox transactionalOutbox && _inner is IAuditStoreTransaction)
+        if (await TryAppendAtomicallyAsync([record], cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (_outbox is not IAtomicAuditOutbox && _outbox is ITransactionalAuditOutbox transactionalOutbox && _inner is IAuditStoreTransaction)
         {
             // Atomic path: wrap both writes in a TransactionScope. EF Core enlists the underlying
             // connection in the ambient transaction so the inner store and outbox commit together.
@@ -84,7 +95,12 @@ public sealed class OutboxAuditStore : IBatchAuditStore
             return;
         }
 
-        if (_outbox is ITransactionalAuditOutbox transactionalOutbox && _inner is IAuditStoreTransaction)
+        if (await TryAppendAtomicallyAsync(records, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (_outbox is not IAtomicAuditOutbox && _outbox is ITransactionalAuditOutbox transactionalOutbox && _inner is IAuditStoreTransaction)
         {
             using var scope = new TransactionScope(
                 TransactionScopeOption.Required,
@@ -164,12 +180,26 @@ public sealed class OutboxAuditStore : IBatchAuditStore
     public IAsyncEnumerable<AuditRecord> QueryStreamAsync(AuditQuery query, CancellationToken cancellationToken = default)
         => _inner.QueryStreamAsync(query, cancellationToken);
 
+    private async Task<bool> TryAppendAtomicallyAsync(
+        IReadOnlyCollection<AuditRecord> records,
+        CancellationToken cancellationToken)
+    {
+        if (_outbox is not IAtomicAuditOutbox atomicOutbox ||
+            !await atomicOutbox.TryAppendAndEnqueueAsync(_inner, records, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        SensitiveFlowAuditDiagnostics.RecordEnqueued(records.Count);
+        return true;
+    }
+
     private Task ExecuteAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken)
     {
         // When the inner store advertises transaction support, route through it. Note that
         // even in that case the outbox typically opens its own DbContext, so the two writes
         // are not atomic — see the class-level remarks for the consequences.
-        if (_inner is IAuditStoreTransaction transaction)
+        if (_outbox is not IAtomicAuditOutbox && _inner is IAuditStoreTransaction transaction)
         {
             return transaction.ExecuteInTransactionAsync(operation, cancellationToken);
         }

@@ -45,7 +45,6 @@ public interface IAuditExporter
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <remarks>
     /// Parquet format is ideal for large datasets (>1M records) and analytical queries.
-    /// Requires additional NuGet dependency: ParquetSharp or similar.
     /// </remarks>
     Task ExportAsParquetAsync(
         IAsyncEnumerable<AuditRecord> records,

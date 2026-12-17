@@ -1,4 +1,5 @@
 using System.Linq;
+using Parquet;
 using SensitiveFlow.Audit.Implementations;
 using SensitiveFlow.Audit.InMemory;
 using SensitiveFlow.Audit.Tests.Stores;
@@ -156,6 +157,43 @@ public class AuditFeatureScenariosTests
     #endregion
 
     #region Export Format Tests
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExportAsParquet_RoundTripsRowsAndOptionalHashes(bool includeHash)
+    {
+        var record = new AuditRecord
+        {
+            DataSubjectId = "subject-1",
+            Entity = "Customer",
+            Field = "Email",
+            Operation = AuditOperation.Access,
+            CurrentRecordHash = "test-hash"
+        };
+        await _store.AppendAsync(record);
+        var path = Path.GetTempFileName();
+        try
+        {
+            await _exporter.ExportAsParquetAsync(_store.QueryStreamAsync(new AuditQuery()), path, includeHash);
+            await using var reader = await ParquetReader.CreateAsync(path);
+            var fields = reader.Schema.GetDataFields();
+            Assert.Equal(includeHash, fields.Any(field => field.Name == "CurrentRecordHash"));
+            using var group = reader.OpenRowGroupReader(0);
+            var values = new string[1];
+            await group.ReadAsync(fields.Single(field => field.Name == "DataSubjectId"), values);
+            Assert.Equal(record.DataSubjectId, values[0]);
+            if (includeHash)
+            {
+                await group.ReadAsync(fields.Single(field => field.Name == "CurrentRecordHash"), values);
+                Assert.Equal(record.CurrentRecordHash, values[0]);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 
     [Fact]
     public async Task ExportAsCsv_IncludesAllFields()

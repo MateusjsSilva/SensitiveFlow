@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/samples/">
+    <Project Path="samples/ECommerce.Production.Sample/ECommerce.Production.Sample.csproj" />
+    <Project Path="samples/Redis.Microservice.Sample/Redis.Microservice.Sample.csproj" />
     <Project Path="samples/CleanArchitecture.Sample/src/Api/CleanArchitecture.Sample.Api.csproj" />
     <Project Path="samples/CleanArchitecture.Sample/src/Application/CleanArchitecture.Sample.Application.csproj" />
     <Project Path="samples/CleanArchitecture.Sample/src/Domain/CleanArchitecture.Sample.Domain.csproj" />
@@ -31,6 +33,7 @@
     <Project Path="src/SensitiveFlow.SourceGenerators/SensitiveFlow.SourceGenerators.csproj" />
     <Project Path="src/SensitiveFlow.TestKit/SensitiveFlow.TestKit.csproj" />
     <Project Path="src/SensitiveFlow.TokenStore.EFCore/SensitiveFlow.TokenStore.EFCore.csproj" />
+    <Project Path="src/SensitiveFlow.TokenStore.Redis/SensitiveFlow.TokenStore.Redis.csproj" />
     <Project Path="src/SensitiveFlow.Tool/SensitiveFlow.Tool.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -55,5 +58,7 @@
     <Project Path="tests/SensitiveFlow.SourceGenerators.Tests/SensitiveFlow.SourceGenerators.Tests.csproj" />
     <Project Path="tests/SensitiveFlow.TestKit.Tests/SensitiveFlow.TestKit.Tests.csproj" />
     <Project Path="tests/SensitiveFlow.TokenStore.EFCore.Tests/SensitiveFlow.TokenStore.EFCore.Tests.csproj" />
+    <Project Path="tests/SensitiveFlow.TokenStore.Redis.ContainerTests/SensitiveFlow.TokenStore.Redis.ContainerTests.csproj" />
+    <Project Path="tests/SensitiveFlow.Tool.Tests/SensitiveFlow.Tool.Tests.csproj" />
   </Folder>
 </Solution>

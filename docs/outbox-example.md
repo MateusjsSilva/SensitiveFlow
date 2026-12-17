@@ -1,6 +1,6 @@
 # Audit Outbox Example
 
-This example demonstrates how to set up the durable audit outbox with EF Core in a production-ready application.
+This example configures the durable audit outbox and a downstream publisher.
 
 ## Installation
 
@@ -15,6 +15,7 @@ dotnet add package SensitiveFlow.Audit.EFCore.Outbox
 ```csharp
 using SensitiveFlow.Audit.EFCore.Extensions;
 using SensitiveFlow.Audit.EFCore.Outbox.Extensions;
+using SensitiveFlow.Audit.Outbox;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -37,8 +38,7 @@ builder.Services.AddEfCoreAuditOutbox(options =>
     // Retry failed deliveries up to 5 times
     options.MaxAttempts = 5;
     
-    // Use exponential backoff: 1s, 2s, 4s, 8s, 16s
-    options.BackoffStrategy = BackoffStrategy.Exponential;
+    options.Backoff = BackoffStrategy.Exponential;
 });
 ```
 
@@ -51,6 +51,7 @@ Publishers are responsible for delivering audit records to your downstream syste
 ```csharp
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
+using System.Text;
 using System.Text.Json;
 
 namespace YourApp.Audit;
@@ -213,7 +214,7 @@ app.MapHealthChecks("/health");
 
 ## Guarantees
 
-- **Transactional Enqueue**: Audit record and outbox entry are persisted in one `SaveChanges` transaction
+- **Transactional Enqueue**: Register the outbox directly after the dedicated EF Core audit store. They share one `SaveChangesAsync` call. Add retry or diagnostics decorators afterwards. An incompatible audit store uses separate writes.
 - **At-Least-Once Delivery**: Failed deliveries are retried with configurable backoff
 - **Dead-Lettering**: Entries exceeding `MaxAttempts` are marked `IsDeadLettered` for manual inspection
 - **Concurrent Safe**: Multiple app instances can run simultaneously; polling is coordinated via database state

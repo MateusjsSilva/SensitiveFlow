@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SensitiveFlow.Core.Discovery;
 using SensitiveFlow.Diagnostics.Extensions;
@@ -7,6 +8,7 @@ namespace WebApi.Sample.Controllers;
 
 [ApiController]
 [Route("sensitiveflow")]
+[Authorize(Roles = "Admin")]
 public sealed class SensitiveFlowController : ControllerBase
 {
     private readonly IServiceProvider _services;

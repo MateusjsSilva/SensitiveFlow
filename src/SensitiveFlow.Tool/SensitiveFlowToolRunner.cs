@@ -45,9 +45,10 @@ public static class SensitiveFlowToolRunner
         ISensitiveFlowToolHost host,
         bool printSummary)
     {
-        if (!TryResolveInputPath(args, host, error, out var inputPath, out var outputDirectory))
+        var pathExitCode = ResolveInputPath(args, host, error, out var inputPath, out var outputDirectory);
+        if (pathExitCode != 0)
         {
-            return 2;
+            return pathExitCode;
         }
 
         var analysis = Analyze(inputPath!, outputDirectory, output, error, host);
@@ -254,7 +255,7 @@ public static class SensitiveFlowToolRunner
         return projects.Length == 1 ? projects[0] : null;
     }
 
-    private static bool TryResolveInputPath(
+    private static int ResolveInputPath(
         string[] args,
         ISensitiveFlowToolHost host,
         TextWriter error,
@@ -270,7 +271,7 @@ public static class SensitiveFlowToolRunner
             PrintUsage(error);
             inputPath = null;
             outputDirectory = null;
-            return false;
+            return 2;
         }
 
         inputPath = Path.GetFullPath(inputArg);
@@ -278,7 +279,7 @@ public static class SensitiveFlowToolRunner
         {
             error.WriteLine($"Assembly, project, solution, or directory not found: {inputPath}");
             outputDirectory = null;
-            return false;
+            return 3;
         }
 
         var outputArg = TryGetNamedArgument(args, "--output-directory")
@@ -288,7 +289,7 @@ public static class SensitiveFlowToolRunner
         outputDirectory = string.IsNullOrWhiteSpace(outputArg)
             ? host.CurrentDirectory
             : Path.GetFullPath(outputArg);
-        return true;
+        return 0;
     }
 
     private static string? TryGetNamedArgument(string[] args, string name)

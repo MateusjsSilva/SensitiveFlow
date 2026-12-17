@@ -23,7 +23,7 @@ public sealed class AuditStoreHealthCheck : IHealthCheck
     {
         try
         {
-            if (_store is IHealthProbe probe)
+            if (_store is IHealthProbe { CanProbe: true } probe)
             {
                 await probe.ProbeAsync(cancellationToken);
             }

@@ -76,7 +76,15 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
     }
 
     /// <inheritdoc />
-    public async Task AppendRangeAsync(IReadOnlyCollection<AuditRecord> records, CancellationToken cancellationToken = default)
+    public Task AppendRangeAsync(IReadOnlyCollection<AuditRecord> records, CancellationToken cancellationToken = default)
+        => AppendRangeAsync(records, null, cancellationToken);
+
+    internal bool UsesFactory(IDbContextFactory<TContext> factory) => ReferenceEquals(Factory, factory);
+
+    internal async Task AppendRangeAsync(
+        IReadOnlyCollection<AuditRecord> records,
+        Action<TContext>? stageAdditionalEntries,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(records);
         if (records.Count == 0)
@@ -87,6 +95,7 @@ public sealed class EfCoreAuditStore<TContext> : IBatchAuditStore, IAuditStoreTr
         await using var ctx = await Factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var set = _setSelector(ctx);
         set.AddRange(records.Select(AuditRecordEntity.FromRecord));
+        stageAdditionalEntries?.Invoke(ctx);
         try
         {
             await ctx.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

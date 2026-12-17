@@ -20,6 +20,14 @@ BEGIN
 END
 GO
 
+IF COL_LENGTH(N'SensitiveFlow_AuditRecords', N'PreviousRecordHash') IS NULL
+    ALTER TABLE [SensitiveFlow_AuditRecords] ADD [PreviousRecordHash] NVARCHAR(128) NULL;
+GO
+
+IF COL_LENGTH(N'SensitiveFlow_AuditRecords', N'CurrentRecordHash') IS NULL
+    ALTER TABLE [SensitiveFlow_AuditRecords] ADD [CurrentRecordHash] NVARCHAR(128) NULL;
+GO
+
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SensitiveFlow_AuditRecords_RecordId')
     CREATE UNIQUE INDEX [IX_SensitiveFlow_AuditRecords_RecordId]
         ON [SensitiveFlow_AuditRecords] ([RecordId]);

@@ -8,10 +8,10 @@ namespace SensitiveFlow.Core.Interfaces;
 /// </summary>
 /// <remarks>
 /// <para>
-/// When <c>OutboxAuditStore</c> finds that both the inner <see cref="IAuditStore"/>
-/// implements <see cref="IAuditStoreTransaction"/> and the outbox implements this interface,
-/// it routes both writes through a single <see cref="System.Transactions.TransactionScope"/>
-/// so the two operations commit or roll back together.
+/// When an outbox implements this interface and the inner store implements
+/// <see cref="IAuditStoreTransaction"/>, <c>OutboxAuditStore</c> can wrap both writes in
+/// a <see cref="System.Transactions.TransactionScope"/>. It prefers the provider-specific
+/// path for outboxes implementing <see cref="IAtomicAuditOutbox"/>.
 /// </para>
 /// <para>
 /// Implementations must use a connection provider that participates in ambient

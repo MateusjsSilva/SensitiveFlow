@@ -1,42 +1,42 @@
-@WebApi.Sample_HostAddress = http://localhost:5009
-@CustomerId = replace-with-created-data-subject-id
+@WebApi.Sample_HostAddress = https://localhost:7092
+@EmployeeId = replace-with-created-data-subject-id
+@OperatorKey = replace-with-configured-operator-key
 
-POST {{WebApi.Sample_HostAddress}}/customers
+POST {{WebApi.Sample_HostAddress}}/employees
 Content-Type: application/json
 
 {
-  "name": "Joao da Silva",
+  "fullName": "Joao da Silva",
   "email": "joao.silva@example.com",
-  "taxId": "123.456.789-09",
-  "phone": "+55 11 99999-8877"
+  "phone": "+55 11 99999-8877",
+  "annualSalary": 75000,
+  "department": "Engineering"
 }
 
 ###
 
-GET {{WebApi.Sample_HostAddress}}/customers/{{CustomerId}}
-Accept: application/json
+GET {{WebApi.Sample_HostAddress}}/employees/{{EmployeeId}}
 
 ###
 
-GET {{WebApi.Sample_HostAddress}}/customers/{{CustomerId}}/json
-Accept: application/json
+GET {{WebApi.Sample_HostAddress}}/employees/{{EmployeeId}}/json
 
 ###
 
-GET {{WebApi.Sample_HostAddress}}/customers/{{CustomerId}}/export
-Accept: application/json
+GET {{WebApi.Sample_HostAddress}}/employees/{{EmployeeId}}/export
+Authorization: Bearer {{OperatorKey}}
 
 ###
 
-GET {{WebApi.Sample_HostAddress}}/customers/{{CustomerId}}/audit
-Accept: application/json
+GET {{WebApi.Sample_HostAddress}}/employees/{{EmployeeId}}/audit
+Authorization: Bearer {{OperatorKey}}
 
 ###
 
-POST {{WebApi.Sample_HostAddress}}/customers/{{CustomerId}}/erase
-Accept: application/json
+POST {{WebApi.Sample_HostAddress}}/employees/{{EmployeeId}}/erase
+Authorization: Bearer {{OperatorKey}}
 
 ###
 
-POST {{WebApi.Sample_HostAddress}}/retention/run
-Accept: application/json
+POST {{WebApi.Sample_HostAddress}}/retention/dry-run
+Authorization: Bearer {{OperatorKey}}

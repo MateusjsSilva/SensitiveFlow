@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SensitiveFlow.Anonymization.Erasure;
@@ -21,6 +22,7 @@ namespace WebApi.Sample.Controllers;
 
 [ApiController]
 [Route("employees")]
+[Authorize(Roles = "Admin")]
 public sealed class EmployeesController : ControllerBase
 {
     private readonly SampleDbContext _db;
@@ -55,6 +57,7 @@ public sealed class EmployeesController : ControllerBase
         _alerting = new BasicAuditAlertingPolicy(auditStore);
     }
 
+    [AllowAnonymous]
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)
     {
@@ -68,6 +71,7 @@ public sealed class EmployeesController : ControllerBase
             .Select(ToResponse));
     }
 
+    [AllowAnonymous]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateEmployeeRequest request, CancellationToken ct)
     {
@@ -85,14 +89,14 @@ public sealed class EmployeesController : ControllerBase
         _db.Employees.Add(employee);
         await _db.SaveChangesAsync(ct);
 
-        _logger.LogInformation("Employee created - name: {Name}, email: {[Sensitive]Email}, salary: {[Sensitive]Salary}",
+        _logger.LogInformation("Employee created - name: {Name}, email: {[Sensitive]Email}",
             employee.FullName.MaskName(),
-            employee.Email.MaskEmail(),
-            employee.AnnualSalary.ToString().MaskEmail());
+            employee.Email.MaskEmail());
 
         return CreatedAtAction(nameof(Get), new { id = employee.DataSubjectId }, ToResponse(employee));
     }
 
+    [AllowAnonymous]
     [HttpGet("{id}")]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
     {
@@ -132,6 +136,7 @@ public sealed class EmployeesController : ControllerBase
         return Ok(records);
     }
 
+    [AllowAnonymous]
     [HttpGet("{id}/json")]
     public async Task<IActionResult> GetWithJsonRedaction(string id, CancellationToken ct)
     {
@@ -356,8 +361,7 @@ public sealed class EmployeesController : ControllerBase
         e.DataSubjectId,
         e.FullName.MaskName(),
         e.Email.MaskEmail(),
-        e.Phone.MaskPhone(),
-        e.AnnualSalary);
+        e.Phone.MaskPhone());
 
     private Task<Employee?> FindEmployeeAsync(string id, CancellationToken ct, bool asNoTracking = false)
     {
@@ -379,5 +383,4 @@ public sealed record EmployeeResponse(
     string DataSubjectId,
     string FullName,
     string Email,
-    string Phone,
-    decimal AnnualSalary);
+    string Phone);

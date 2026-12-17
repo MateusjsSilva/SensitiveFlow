@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS "SensitiveFlow_AuditRecords" (
     "CurrentRecordHash"  VARCHAR(128)
 );
 
+ALTER TABLE "SensitiveFlow_AuditRecords"
+    ADD COLUMN IF NOT EXISTS "PreviousRecordHash" VARCHAR(128),
+    ADD COLUMN IF NOT EXISTS "CurrentRecordHash" VARCHAR(128);
+
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_SensitiveFlow_AuditRecords_RecordId"
     ON "SensitiveFlow_AuditRecords" ("RecordId");
 

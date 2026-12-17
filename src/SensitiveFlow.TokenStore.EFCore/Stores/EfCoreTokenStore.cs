@@ -22,7 +22,7 @@ namespace SensitiveFlow.TokenStore.EFCore.Stores;
 /// This is the same pattern used in the official samples.
 /// </para>
 /// </remarks>
-public sealed class EfCoreTokenStore<TContext> : ITokenStore where TContext : DbContext
+public sealed class EfCoreTokenStore<TContext> : ITokenStore, IHealthProbe where TContext : DbContext
 {
     private readonly IDbContextFactory<TContext> _factory;
     private readonly Func<TContext, DbSet<TokenMappingEntity>> _setSelector;
@@ -43,6 +43,22 @@ public sealed class EfCoreTokenStore<TContext> : ITokenStore where TContext : Db
     }
 
     private const int MaxConflictRetries = 3;
+
+    /// <inheritdoc />
+    public async Task ProbeAsync(CancellationToken cancellationToken = default)
+    {
+        await using var context = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _ = await _setSelector(context)
+                .Select(mapping => mapping.Id)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw SchemaErrorTranslator.Translate(ex, typeof(TContext).Name);
+        }
+    }
 
     /// <inheritdoc />
     public Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)

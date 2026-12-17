@@ -6,7 +6,7 @@ namespace SensitiveFlow.TokenStore.EFCore.Audit;
 /// Decorator that wraps an <see cref="ITokenStore"/> and records all operations to an <see cref="ITokenAuditSink"/>.
 /// Operations are recorded transparently without altering the wrapped store's behavior.
 /// </summary>
-public sealed class AuditingTokenStore : ITokenStore
+public sealed class AuditingTokenStore : ITokenStore, IHealthProbe
 {
     private readonly ITokenStore _inner;
     private readonly ITokenAuditSink _sink;
@@ -27,6 +27,15 @@ public sealed class AuditingTokenStore : ITokenStore
         _sink = sink;
         _actorId = actorId;
     }
+
+    /// <inheritdoc />
+    public bool CanProbe => _inner is IHealthProbe { CanProbe: true };
+
+    /// <inheritdoc />
+    public Task ProbeAsync(CancellationToken cancellationToken = default)
+        => _inner is IHealthProbe { CanProbe: true } probe
+            ? probe.ProbeAsync(cancellationToken)
+            : throw new NotSupportedException("The underlying token store does not support health probes.");
 
     /// <inheritdoc />
     public async Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)

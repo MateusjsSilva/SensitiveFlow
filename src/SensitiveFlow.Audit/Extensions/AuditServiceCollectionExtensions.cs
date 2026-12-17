@@ -437,7 +437,6 @@ public static class AuditServiceCollectionExtensions
 
     /// <summary>
     /// Registers basic audit export service (CSV, JSON).
-    /// For Parquet support, use a specialized implementation with external dependencies.
     /// </summary>
     public static IServiceCollection AddAuditExporter(
         this IServiceCollection services)

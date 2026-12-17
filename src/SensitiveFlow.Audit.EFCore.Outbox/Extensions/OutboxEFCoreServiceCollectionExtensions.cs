@@ -19,8 +19,8 @@ public static class OutboxEFCoreServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// Call this <b>after</b> AddEfCoreAuditStore() or a similar audit store registration.
-    /// The outbox shares the same <see cref="AuditDbContext"/>,
-    /// ensuring that audit writes and outbox enqueuing happen in a single transaction.
+    /// The dedicated <see cref="AuditDbContext"/> store can save audit records and outbox
+    /// entries together. Register the outbox before wrapping the EF Core store with other decorators.
     /// </remarks>
     public static IServiceCollection AddEfCoreAuditOutbox(
         this IServiceCollection services,

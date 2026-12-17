@@ -11,7 +11,7 @@ namespace SensitiveFlow.Anonymization.Decorators;
 /// so applications with stricter memory exposure requirements should use a distributed or encrypted cache
 /// in a custom decorator instead.
 /// </remarks>
-public sealed class CachingTokenStore : ITokenStore
+public sealed class CachingTokenStore : ITokenStore, IHealthProbe
 {
     private readonly ITokenStore _inner;
     private readonly CachingTokenStoreOptions _options;
@@ -38,6 +38,15 @@ public sealed class CachingTokenStore : ITokenStore
             throw new ArgumentOutOfRangeException(nameof(options), "Maximum cache entries must be greater than zero.");
         }
     }
+
+    /// <inheritdoc />
+    public bool CanProbe => _inner is IHealthProbe { CanProbe: true };
+
+    /// <inheritdoc />
+    public Task ProbeAsync(CancellationToken cancellationToken = default)
+        => _inner is IHealthProbe { CanProbe: true } probe
+            ? probe.ProbeAsync(cancellationToken)
+            : throw new NotSupportedException("The underlying token store does not support health probes.");
 
     /// <inheritdoc />
     public async Task<string> GetOrCreateTokenAsync(string value, CancellationToken cancellationToken = default)

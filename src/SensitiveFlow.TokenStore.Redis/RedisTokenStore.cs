@@ -26,7 +26,7 @@ namespace SensitiveFlow.TokenStore.Redis;
 /// </code>
 /// </para>
 /// </remarks>
-public sealed class RedisTokenStore : ITokenStore
+public sealed class RedisTokenStore : ITokenStore, IHealthProbe
 {
     private readonly IConnectionMultiplexer _redis;
     private readonly string _keyPrefix;
@@ -49,6 +49,10 @@ public sealed class RedisTokenStore : ITokenStore
         _reverseKeyPrefix = keyPrefix + "rev:";
         _defaultExpiry = defaultExpiry;
     }
+
+    /// <inheritdoc />
+    public async Task ProbeAsync(CancellationToken cancellationToken = default)
+        => await _redis.GetDatabase().PingAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     /// <remarks>

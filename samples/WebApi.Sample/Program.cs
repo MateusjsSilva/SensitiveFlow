@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -109,6 +110,10 @@ try
             .AddMeter(SensitiveFlowDiagnostics.MeterName)
             .AddConsoleExporter());
 
+    builder.Services.AddAuthentication(SampleOperatorAuthenticationHandler.SchemeName)
+        .AddScheme<AuthenticationSchemeOptions, SampleOperatorAuthenticationHandler>(
+            SampleOperatorAuthenticationHandler.SchemeName, _ => { });
+    builder.Services.AddAuthorization();
     builder.Services.AddControllers();
 
     var app = builder.Build();
@@ -117,6 +122,7 @@ try
 
     app.UseHttpsRedirection();
     app.UseSensitiveFlow();
+    app.UseAuthentication();
     app.UseAuthorization();
     app.MapHealthChecks("/health/sensitiveflow");
     app.MapGet("/", () => Results.Content("""
@@ -166,6 +172,7 @@ try
       <button type="button" data-action="erase">Erase</button>
     </form>
     <section>
+      <label>Operator key <input id="operator-key" type="password" autocomplete="off"></label>
       <h2>Retention</h2>
       <button type="button" id="dryRun">POST /retention/dry-run</button>
       <button type="button" id="runRetention">POST /retention/run</button>
@@ -179,6 +186,10 @@ try
 </main>
 <script>
 const output = document.querySelector('#output');
+const operatorHeaders = () => {
+  const key = document.querySelector('#operator-key').value;
+  return key ? { Authorization: 'Bearer ' + key } : {};
+};
 const show = async response => {
   const text = await response.text();
   let body = text;
@@ -229,12 +240,12 @@ document.querySelectorAll('[data-action]').forEach(button => {
       erase: [`/employees/${id}/erase`, 'POST']
     };
     const [url, method] = map[action];
-    await show(await fetch(url, { method }));
+    await show(await fetch(url, { method, headers: action === 'json' ? {} : operatorHeaders() }));
   });
 });
 document.querySelector('#list').addEventListener('click', async () => show(await fetch('/employees')));
-document.querySelector('#dryRun').addEventListener('click', async () => show(await fetch('/retention/dry-run', { method: 'POST' })));
-document.querySelector('#runRetention').addEventListener('click', async () => show(await fetch('/retention/run', { method: 'POST' })));
+document.querySelector('#dryRun').addEventListener('click', async () => show(await fetch('/retention/dry-run', { method: 'POST', headers: operatorHeaders() })));
+document.querySelector('#runRetention').addEventListener('click', async () => show(await fetch('/retention/run', { method: 'POST', headers: operatorHeaders() })));
 document.querySelector('#health').addEventListener('click', async () => show(await fetch('/health/sensitiveflow')));
 </script>
 </body>

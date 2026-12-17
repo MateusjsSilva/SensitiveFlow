@@ -195,6 +195,11 @@ public static class SensitiveFlowWebServiceCollectionExtensions
                 sf.UseEfCoreAuditStore(options.AuditStoreOptionsAction);
             }
 
+            if (options.OutboxEnabled)
+            {
+                sf.Services.AddEfCoreAuditOutbox(options.OutboxConfigure);
+            }
+
             if (options.AuditStoreRetryEnabled)
             {
                 sf.UseRetry(options.RetryConfigure);
@@ -203,11 +208,6 @@ public static class SensitiveFlowWebServiceCollectionExtensions
             if (options.DiagnosticsEnabled)
             {
                 sf.Services.AddSensitiveFlowDiagnostics();
-            }
-
-            if (options.OutboxEnabled)
-            {
-                sf.Services.AddEfCoreAuditOutbox(options.OutboxConfigure);
             }
 
             if (options.TokenStoreEnabled)

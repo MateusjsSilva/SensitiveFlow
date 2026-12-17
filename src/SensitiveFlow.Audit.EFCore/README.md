@@ -193,26 +193,16 @@ builder.Services.AddEfCoreAuditStore<AuditDbContext>();
 
 ## Archival
 
-### Archive Old Records
-```csharp
-public sealed class AuditArchivalPolicy : IRetentionPolicy
-{
-    public Type Entity => typeof(AuditRecord);
-    public int RetentionDays => 2555;  // 7 years
-    
-    public Expression<Func<AuditRecord, bool>>? Condition =>
-        a => a.Timestamp < DateTime.UtcNow.AddYears(-7);
-    
-    public RetentionAction Action => RetentionAction.Archive;
-}
-```
+Export the records that must be retained before deleting them. To remove records
+older than a cutoff, inject `IAuditLogRetention` and call
+`PurgeOlderThanAsync(cutoff, cancellationToken)`.
 
 ### Cold Storage
 Archive to S3 for long-term compliance:
 ```csharp
 // After archival, export to S3
 var records = await auditStore.QueryAsync(
-    new AuditQuery().ByDateRange(start, archiveDate)
+    new AuditQuery().InTimeRange(start, archiveDate)
 );
 await S3Client.PutObjectAsync(new PutObjectRequest
 {

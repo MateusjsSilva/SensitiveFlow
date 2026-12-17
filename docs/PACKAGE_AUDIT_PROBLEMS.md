@@ -1,5 +1,7 @@
 # Problemas da Auditoria de Pacotes
 
+Registro histórico dos achados antes das correções. Para a configuração atual, consulte os READMEs dos pacotes em `src/` e os guias da biblioteca.
+
 Auditoria inicial de documentação versus implementação real, atualizada em 2026-05-29.
 
 Escopo desta passada:

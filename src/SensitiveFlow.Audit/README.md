@@ -26,7 +26,7 @@ Core audit storage, querying, searching, and analysis abstractions for managing 
 #### **`IAuditExporter`** — Export in multiple formats
 - `ExportAsCsvAsync(records, includeHash)` — CSV with headers
 - `ExportAsJsonAsync(records, prettyPrint, includeHash)` — JSON array
-- `ExportAsParquetAsync(records, outputPath, includeHash)` — Columnar format for analytics
+- `ExportAsParquetAsync(records, outputPath, includeHash)` — Writes a Parquet file in bounded row groups, with ISO 8601 timestamps and optional hash columns
 - `RecordToDictionary(record, includeHash)` — Flexible record serialization
 
 #### **`IAuditSearchIndex`** — Full-text search on audit trails

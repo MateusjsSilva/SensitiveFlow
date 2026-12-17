@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Parquet.Net" />
+  </ItemGroup>
 
   <PropertyGroup>
     <PackageDescription>Immutable audit trail of personal data accesses and modifications. Bring-your-own durable store; ships with retry and diagnostics decorators.</PackageDescription>

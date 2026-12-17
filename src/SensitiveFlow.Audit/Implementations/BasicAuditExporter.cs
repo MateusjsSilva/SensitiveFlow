@@ -2,14 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Parquet;
+using Parquet.Schema;
 using SensitiveFlow.Core.Interfaces;
 using SensitiveFlow.Core.Models;
 
 namespace SensitiveFlow.Audit.Implementations;
 
 /// <summary>
-/// Basic audit exporter supporting CSV and JSON formats.
-/// For Parquet support, use a specialized implementation with external dependencies.
+/// Audit exporter supporting CSV, JSON, and Parquet.
 /// </summary>
 public sealed class BasicAuditExporter : IAuditExporter
 {
@@ -106,14 +107,82 @@ public sealed class BasicAuditExporter : IAuditExporter
     }
 
     /// <inheritdoc />
-    public Task ExportAsParquetAsync(
+    public async Task ExportAsParquetAsync(
         IAsyncEnumerable<AuditRecord> records,
         string outputPath,
         bool includeHash = true,
         CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException(
-            "Parquet export requires external dependency. Use ParquetSharp or Apache.Arrow packages.");
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var columns = new (DataField Field, Func<AuditRecord, string?> Read)[]
+        {
+            (new DataField<string>("Id", false), record => record.Id.ToString()),
+            (new DataField<string>("DataSubjectId", false), record => record.DataSubjectId),
+            (new DataField<string>("Entity", false), record => record.Entity),
+            (new DataField<string>("Field", false), record => record.Field),
+            (new DataField<string>("Operation", false), record => record.Operation.ToString()),
+            (new DataField<string>("Timestamp", false), record => record.Timestamp.ToString("O", CultureInfo.InvariantCulture)),
+            (new DataField<string>("ActorId", true), record => record.ActorId),
+            (new DataField<string>("IpAddressToken", true), record => record.IpAddressToken),
+            (new DataField<string>("Details", true), record => record.Details),
+            (new DataField<string>("PreviousRecordHash", true), record => record.PreviousRecordHash),
+            (new DataField<string>("CurrentRecordHash", true), record => record.CurrentRecordHash)
+        };
+        if (!includeHash)
+        {
+            columns = columns[..^2];
+        }
+
+        var fullPath = Path.GetFullPath(outputPath);
+        var temporaryPath = Path.Combine(Path.GetDirectoryName(fullPath)!, $".sensitiveflow-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                var schema = new ParquetSchema(columns.Select(column => column.Field));
+                await using var writer = await ParquetWriter.CreateAsync(schema, output, cancellationToken: cancellationToken);
+                const int rowGroupSize = 4096;
+                var batch = new List<AuditRecord>(rowGroupSize);
+                await foreach (var record in records.WithCancellation(cancellationToken).ConfigureAwait(false))
+                {
+                    batch.Add(record);
+                    if (batch.Count == rowGroupSize)
+                    {
+                        await WriteParquetRowGroupAsync(writer, columns, batch, cancellationToken).ConfigureAwait(false);
+                        batch.Clear();
+                    }
+                }
+
+                if (batch.Count > 0)
+                {
+                    await WriteParquetRowGroupAsync(writer, columns, batch, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, fullPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
+
+    private static async Task WriteParquetRowGroupAsync(
+        ParquetWriter writer,
+        IReadOnlyList<(DataField Field, Func<AuditRecord, string?> Read)> columns,
+        IReadOnlyList<AuditRecord> batch,
+        CancellationToken cancellationToken)
+    {
+        using var group = writer.CreateRowGroup();
+        foreach (var (field, read) in columns)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await group.WriteAsync(field, batch.Select(read).ToArray()).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

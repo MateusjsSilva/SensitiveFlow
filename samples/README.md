@@ -58,55 +58,29 @@ dotnet run
 ---
 
 ### WebApi.Sample
-**Purpose**: Full-featured ASP.NET Core REST API with all audit and compliance features
 
-**What it demonstrates:**
-- HTTP context integration for audit trails (ActorId, IP)
-- Response redaction for API endpoints
-- Data Subject Access Request (DSAR) endpoint
-- Audit streaming for large exports
-- Full-text search on audit records
-- Anomaly detection with custom rules
-- Audit outbox for reliable delivery
+ASP.NET Core controllers with SQLite, masked employee responses, audit records,
+outbox delivery, data subject export and erasure, and retention.
 
-**Key Files:**
-- `Program.cs` — DI registration and middleware setup
-- `Controllers/CustomersController.cs` — CRUD operations with automatic auditing
-- `Controllers/SensitiveFlowController.cs` — Compliance endpoints (DSAR, search, analytics)
-- `Infrastructure/SampleDbContext.cs` — Domain models
-- `Infrastructure/SampleAuditOutboxPublisher.cs` — Outbox integration
+Set an operator key for the local demo and open the HTTPS URL printed by the app.
 
-**New in preview.4 endpoints:**
-- `GET /api/sensitive-flow/audit/stream` — Stream audit records as CSV
-- `GET /api/sensitive-flow/audit/search` — Full-text search on audit trail
-- `GET /api/sensitive-flow/audit/anomalies` — Detect suspicious patterns
-- `POST /api/sensitive-flow/audit/export/{userId}` — Export all data for subject
-- `DELETE /api/sensitive-flow/audit/erase/{userId}` — Right-to-erasure workflow
-
-**Technologies:**
-- ASP.NET Core 8.0+
-- EF Core 10.0
-- SQL Server
-- Newtonsoft.Json for API serialization
-
-**Run:**
-```bash
+```powershell
 cd samples/WebApi.Sample
-dotnet run
+$keyBytes = [byte[]]::new(32)
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($keyBytes) } finally { $rng.Dispose() }
+$env:SampleOperator__Key = [Convert]::ToBase64String($keyBytes)
+dotnet run --launch-profile https
 ```
 
-**API Endpoints:**
-- `GET /api/customers` — List all customers (redacted)
-- `POST /api/customers` — Create customer (audited)
-- `GET /api/customers/{id}` — Get customer details (redacted)
-- `PUT /api/customers/{id}` — Update customer (audited)
-- `DELETE /api/customers/{id}` — Delete customer (audited)
-- `GET /api/sensitive-flow/audit` — Audit trail query
-- `GET /api/sensitive-flow/audit/stream` — Stream large audit exports
-- `GET /api/sensitive-flow/audit/search?query=...` — Full-text search
-- `GET /api/sensitive-flow/audit/anomalies` — Detect anomalies
-- `POST /api/sensitive-flow/audit/export/{userId}` — DSAR export
-- `DELETE /api/sensitive-flow/audit/erase/{userId}` — Right-to-erasure
+Enter the same key in the page's **Operator key** field or send it as
+`Authorization: Bearer <key>` in HTTP requests. The sample maps this credential
+to the Admin role. With no key configured, privileged routes return HTTP 401.
+Use HTTPS when sending the key.
+
+- `POST /employees`, `GET /employees`, `GET /employees/{id}`, and `GET /employees/{id}/json` demonstrate the public redacted responses. They omit salary.
+- `GET /employees/{id}/export` and `POST /employees/{id}/erase` require operator access, as do retention, audit, and diagnostic routes.
+- `GET /health/sensitiveflow` reports store health.
 
 ---
 
@@ -241,28 +215,28 @@ All samples have been updated to demonstrate preview.4 features:
 #### 1. Async Streaming
 - Stream large audit datasets without memory materialization
 - Perfect for exporting 100K+ records
-- Demonstrated in `WebApi.Sample` — `GET /api/sensitive-flow/audit/stream`
+- Demonstrated in `WebApi.Sample` — `GET /employees/{id}/audit-stream`
 
 #### 2. Anonymization Workflow
 - Durable right-to-erasure with anonymization tokens
 - Audit trail for erasure requests
-- Demonstrated in `WebApi.Sample` — `DELETE /api/sensitive-flow/audit/erase/{userId}`
+- Demonstrated in `WebApi.Sample` — `POST /employees/{id}/erase`
 
 #### 3. Multi-Format Export
 - CSV and JSON export with integrity hashing
 - Streaming exports for large datasets
-- Demonstrated in `WebApi.Sample` — `POST /api/sensitive-flow/audit/export/{userId}`
+- Demonstrated in `WebApi.Sample` — `GET /employees/{id}/export`
 
 #### 4. Full-Text Search Index
 - Search audit records by actor, IP, entity, or free-form text
 - In-memory implementation suitable for testing
 - Production: use Elasticsearch or similar
-- Demonstrated in `WebApi.Sample` — `GET /api/sensitive-flow/audit/search`
+- Demonstrated in `WebApi.Sample` — `GET /employees/audit/search`
 
 #### 5. Anomaly Detection
 - Pluggable detection rules
 - Built-in detectors: bulk deletes, multiple IPs, suspicious patterns
-- Demonstrated in `WebApi.Sample` — `GET /api/sensitive-flow/audit/anomalies`
+- Demonstrated in `WebApi.Sample` — `POST /employees/audit/analyze-anomalies`
 
 ### Diagnostics Features
 

@@ -1,63 +1,27 @@
 # SensitiveFlow.TokenStore.EFCore
 
-Encrypted token storage for pseudonymization and reversible redaction.
+Persists reversible pseudonym mappings in an EF Core database. The store generates a random token and looks up the original by token. The mapping table contains the original values. Control access to the database and configure encryption at rest where required.
 
-## Main Components
-
-### Token Store
-- **`EfCoreTokenStore<TDbContext>`** — Persists pseudonym mappings
-  - Original value ↔ Token (hashed/encrypted)
-  - Reversible (can recover original if needed)
-  - Useful for analytics with privacy
-
-### Token Generation
-- **`TokenGenerator`** — Creates unique tokens
-  - Collision detection
-  - Configurable format
-
-## Usage
+## Setup
 
 ```csharp
-[PersonalData]
-[Redaction(
-    Export = OutputRedactionAction.Pseudonymize,
-    Logs = OutputRedactionAction.Pseudonymize
-)]
-public string Email { get; set; }
+using Microsoft.EntityFrameworkCore;
+using SensitiveFlow.TokenStore.EFCore.Extensions;
 
-// Logs show: PT:a7f3b2c9 (token, not actual email)
-// Audit records same
-// But mapping stored in token_store table
-
-// Analytics can correlate by token without knowing original
+builder.Services.AddEfCoreTokenStore(options =>
+    options.UseSqlite("Data Source=tokens.db"));
 ```
 
-## Architecture
+This registers the token store with a dedicated `TokenDbContext`. Apply the [token schema](../../tools/migrations/README.md) before use. With an existing EF Core context that maps `TokenMappingEntity`, register its context factory and call `AddEfCoreTokenStore<TContext>()`.
 
-```
-Original Email: alice@example.com
-    ↓ (Hash + salt)
-Token: PT:a7f3b2c9
-    ↓ (Store mapping)
-TokenStore: { original_hash, token, created_at }
-    ↓ (Use in logs/export)
-Log message: "User PT:a7f3b2c9 logged in"
-    ↓ (Analytics can aggregate by token)
-"10 logins from PT:a7f3b2c9 this week"
-```
+The `IHealthProbe` implementation checks that the token mapping table can be queried without creating mappings.
 
 ## Advanced Features
 
 ### Token Expiration
-Automatically manage token lifespan and cleanup:
+Use the expiration service to inspect or purge mappings that have an expiry date.
 
 ```csharp
-var options = new TokenExpirationOptions
-{
-    DefaultTtl = TimeSpan.FromDays(30),
-    PurgeOnAccess = true
-};
-
 var expirationService = new TokenExpirationService<TokenDbContext>(factory);
 var expiredCount = await expirationService.GetExpiredCountAsync();
 await expirationService.PurgeExpiredAsync();
@@ -122,12 +86,12 @@ var innerStore = new EfCoreTokenStore<TokenDbContext>(factory);
 
 var auditingStore = new AuditingTokenStore(innerStore, auditSink, actorId: "user-123");
 
-await auditingStore.GetOrCreateTokenAsync("alice@example.com");
-await auditingStore.ResolveTokenAsync("token-xyz");
+var token = await auditingStore.GetOrCreateTokenAsync("alice@example.com");
+await auditingStore.ResolveTokenAsync(token);
 
 var records = auditSink.GetRecords();
 // records[0]: { Token = "token-...", Operation = Created, OccurredAt = ..., ActorId = "user-123" }
-// records[1]: { Token = "token-xyz", Operation = Resolved, OccurredAt = ..., ActorId = "user-123" }
+// records[1]: { Token = "token-...", Operation = Resolved, OccurredAt = ..., ActorId = "user-123" }
 ```
 
 **Components:**

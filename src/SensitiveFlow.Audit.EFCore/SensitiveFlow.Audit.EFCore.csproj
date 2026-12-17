@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="SensitiveFlow.Audit.EFCore.Outbox" />
+  </ItemGroup>
 
   <PropertyGroup>
     <PackageDescription>EF Core-backed IAuditStore implementation: optimized indexes, audit log retention, and batch append support.</PackageDescription>
